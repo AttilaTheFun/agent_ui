@@ -103,9 +103,6 @@ public struct AgentView<Controls: View, Attachments: View>: View {
     @State private var sendingNow = false
     /// The composer's height, for the thread to keep its bottom above it.
     @State private var composerHeight: CGFloat = 0
-    /// How much narrower the transcript's rows are than the composer's
-    /// space, which the composer keeps too (RowGutters).
-    @State private var gutters = RowGutters()
     @State private var sendingEnds: Task<Void, Never>?
     /// The user typing: set by each change to the draft and let go a moment
     /// after the last, or at once when the draft empties (sent). The
@@ -141,7 +138,7 @@ public struct AgentView<Controls: View, Attachments: View>: View {
         return TranscriptView(messages: messages, busy: busy, status: status, activity: activity, error: error,
                               emptyTitle: emptyTitle, emptyBody: emptyBody, emptyFootnote: emptyFootnote,
                               earlier: loadEarlier == nil ? nil : earlier, sending: sendingNow, composerHeight: composerHeight,
-                              typing: typing, gutters: gutters,
+                              typing: typing,
                               viewport: viewportChanged == nil ? nil : viewportReport)
             .environment(\.branchFromMessage, branchFromHere == nil ? nil : branch)
             .agentComposerBar {
@@ -150,12 +147,10 @@ public struct AgentView<Controls: View, Attachments: View>: View {
                               sending: sending, suggestions: suggestions, pick: pick, dictation: dictation,
                               subSessions: subSessions, openSubSession: openSubSession, endSubSession: endSubSession,
                               focus: focus, controls: controls, attachments: attachments)
-                    // Under the rows, not the whole list: a Mac's list keeps
-                    // room beside its rows that the composer keeps too. The
-                    // bar's own width (outside the padding) is what the rows
-                    // are measured against.
-                    .padding(.trailing, gutters.trailing)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { gutters.bar = $0 }
+                    // Centred in the pane, not under the rows: a Mac's
+                    // list keeps its scroller's room beside its rows, but
+                    // the scroller never reaches down past the thread to
+                    // the composer.
                     .background(GeometryReader { proxy in
                         // Whole points, and only a real change: a measure
                         // that differs by a fraction would write again and
