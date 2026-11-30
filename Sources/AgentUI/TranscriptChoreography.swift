@@ -37,6 +37,9 @@ final class TranscriptChoreography {
     /// thread (scrolling, typing, the keyboard moving): taken all at once a
     /// moment after they stop, so the thread never moves under them.
     var waiting: [TranscriptMessage]?
+    /// The rows waiting include history the app caught up on: taken as
+    /// such (one jump to the end), not eased in as a reply.
+    var waitingCatchUp = false
     /// The rows on screen now, by their block's id (from their appearing
     /// and disappearing): where the reader is, and the row kept in place
     /// when rows above it go.
@@ -62,4 +65,11 @@ final class TranscriptChoreography {
     var pillEnds: Task<Void, Never>?
     var quietEnds: Task<Void, Never>?
     var viewportEnds: Task<Void, Never>?
+
+    /// Whether the rows that waited were history caught up on, let go of
+    /// as they are taken.
+    func takeWaitingCatchUp() -> Bool {
+        defer { waitingCatchUp = false }
+        return waitingCatchUp
+    }
 }

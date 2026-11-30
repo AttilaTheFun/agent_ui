@@ -36,6 +36,7 @@ public struct AgentView<Controls: View, Attachments: View>: View {
     let endSubSession: ((SubSession) -> Void)?
     let focus: FocusState<Bool>.Binding?
     let branchFromHere: ((String) -> Void)?
+    let catchUp: Bool
 
     /// - Parameters:
     ///   - messages: the record; the only thing that adds rows.
@@ -51,6 +52,9 @@ public struct AgentView<Controls: View, Attachments: View>: View {
     ///     and SwiftUI then leaves the composer under it.
     ///   - branchFromHere: Branch from Here under each of the agent's
     ///     replies, told the reply's id; none when nil.
+    ///   - catchUp: the rows of this change are history the app caught up
+    ///     on (back from the background), not a reply: the thread jumps to
+    ///     its end once, rather than easing the rows in.
     public init(messages: [TranscriptMessage], status: [ActivityItem] = [], activity: String? = nil,
                 error: String? = nil, emptyTitle: String = "What should we build?", emptyBody: String,
                 emptyFootnote: String? = nil, draft: Binding<String>, placeholder: String = "Message the agent…",
@@ -60,7 +64,7 @@ public struct AgentView<Controls: View, Attachments: View>: View {
                 dictation: (any Dictation)? = nil, subSessions: [SubSession] = [],
                 openSubSession: @escaping (SubSession) -> Void = { _ in }, endSubSession: ((SubSession) -> Void)? = nil,
                 focus: FocusState<Bool>.Binding? = nil, branchFromHere: ((String) -> Void)? = nil,
-                viewport: ((TranscriptViewport) -> Void)? = nil,
+                viewport: ((TranscriptViewport) -> Void)? = nil, catchUp: Bool = false,
                 @ViewBuilder controls: @escaping () -> Controls,
                 @ViewBuilder attachments: @escaping () -> Attachments) {
         self.messages = messages
@@ -83,6 +87,7 @@ public struct AgentView<Controls: View, Attachments: View>: View {
         self.focus = focus
         self.branchFromHere = branchFromHere
         self.viewportChanged = viewport
+        self.catchUp = catchUp
         self.send = send
         self.stop = stop
         self.steer = steer
@@ -139,7 +144,7 @@ public struct AgentView<Controls: View, Attachments: View>: View {
                               emptyTitle: emptyTitle, emptyBody: emptyBody, emptyFootnote: emptyFootnote,
                               earlier: loadEarlier == nil ? nil : earlier, sending: sendingNow, composerHeight: composerHeight,
                               typing: typing,
-                              viewport: viewportChanged == nil ? nil : viewportReport)
+                              viewport: viewportChanged == nil ? nil : viewportReport, catchUp: catchUp)
             .environment(\.branchFromMessage, branchFromHere == nil ? nil : branch)
             .agentComposerBar {
                 AgentComposer(draft: $draft, placeholder: placeholder, busy: busy,
