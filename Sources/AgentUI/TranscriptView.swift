@@ -46,13 +46,21 @@ public struct TranscriptView: View {
     let typing: Bool
     /// Where the reader is, told once they stop (TranscriptViewport).
     let viewport: ViewportReport?
+    /// The rows the app's latest change brought are history it caught up
+    /// on (the app back from the background, a session taken up again),
+    /// not a reply arriving: the thread goes to its end in one jump, kept
+    /// there while the rows are laid out, rather than easing them in from
+    /// below, which with many rows of estimated heights stopped short and
+    /// jumped the rest of the way.
+    let catchUp: Bool
 
     public init(messages: [TranscriptMessage], busy: Bool = false, status: [ActivityItem] = [], activity: String? = nil,
                 error: String? = nil, emptyTitle: String = "What should we build?", emptyBody: String, emptyFootnote: String? = nil,
-                loadEarlier: (() -> Void)? = nil, sending: Bool = false, composerHeight: CGFloat = 0, typing: Bool = false) {
+                loadEarlier: (() -> Void)? = nil, sending: Bool = false, composerHeight: CGFloat = 0, typing: Bool = false,
+                catchUp: Bool = false) {
         self.init(messages: messages, busy: busy, status: status, activity: activity, error: error, emptyTitle: emptyTitle,
                   emptyBody: emptyBody, emptyFootnote: emptyFootnote, earlier: loadEarlier.map { ViewAction(run: $0) },
-                  sending: sending, composerHeight: composerHeight, typing: typing)
+                  sending: sending, composerHeight: composerHeight, typing: typing, catchUp: catchUp)
     }
 
     /// With the call for earlier rows held by the caller, kept across its
@@ -60,8 +68,9 @@ public struct TranscriptView: View {
     init(messages: [TranscriptMessage], busy: Bool, status: [ActivityItem], activity: String?, error: String?,
          emptyTitle: String, emptyBody: String, emptyFootnote: String?, earlier loadEarlier: ViewAction?,
          sending: Bool, composerHeight: CGFloat, typing: Bool = false,
-         viewport: ViewportReport? = nil) {
+         viewport: ViewportReport? = nil, catchUp: Bool = false) {
         self.viewport = viewport
+        self.catchUp = catchUp
         self.sending = sending
         self.composerHeight = composerHeight
         self.typing = typing
@@ -492,7 +501,7 @@ public struct TranscriptView: View {
             if let rows = stage.waiting {
                 stage.quietEnds?.cancel()
                 stage.waiting = nil
-                took(rows, toBottom: toBottom)
+                took(rows, catchUp: stage.takeWaitingCatchUp(), toBottom: toBottom)
             }
             // What the user sends, they go down to, wherever they were.
             if !following { following = true }
@@ -556,11 +565,13 @@ public struct TranscriptView: View {
             // composer giving up its lines, is no reason to hold it.
             if Self.waits(busy: userBusy, sending: sending, shown: shown, revealed: revealed) {
                 stage.waiting = new
+                // History caught up on stays history while it waits.
+                if catchUp { stage.waitingCatchUp = true }
                 takeWhenQuiet(toBottom)
             } else {
                 stage.quietEnds?.cancel()
                 stage.waiting = nil
-                took(new, toBottom: toBottom)
+                took(new, catchUp: stage.takeWaitingCatchUp() || catchUp, toBottom: toBottom)
             }
         }
         .onChange(of: typing, initial: true) { _, now in
@@ -631,20 +642,48 @@ public struct TranscriptView: View {
             try? await Task.sleep(nanoseconds: Self.quiet)
             guard !Task.isCancelled, !userBusy, let rows = stage.waiting else { return }
             stage.waiting = nil
-            took(rows, toBottom: toBottom)
+            took(rows, catchUp: stage.takeWaitingCatchUp(), toBottom: toBottom)
         }
     }
 
-    private func took(_ new: [TranscriptMessage], toBottom: @escaping () -> Void) {
-        // Rows after the last while the thread is still settling
-        // after it opened are history catching up (the whole
-        // transcript arriving after the cached rows), not a reply:
-        // they go in with the thread kept at its bottom, not
-        // brought in from below.
-        let appended = Self.appends(new, to: shown) && !stage.settling
+    /// How the thread takes the app's new rows (`took`), and whether it
+    /// scrolls for them.
+    enum Arrival: Equatable {
+        /// Read further up: the rows go in below what is read, counted on
+        /// the pill. No scroll.
+        case below
+        /// A reply: the rows go in under what is seen, and the thread
+        /// eases down to them. One animated scroll.
+        case eased
+        /// The end moved by more than an arrival (the first rows, history
+        /// caught up on): one jump to the end, kept there while the rows
+        /// are laid out.
+        case jump
+        /// The end did not move (a row's words, rows let go of above):
+        /// no scroll.
+        case still
+    }
+
+    /// How rows `new` go in after `shown`: with the thread following its
+    /// end or not, settling on it (just opened) or not, and the rows
+    /// history caught up on (`catchUp`) or not.
+    static func arrival(of new: [TranscriptMessage], after shown: [TranscriptMessage], following: Bool, settling: Bool,
+                        catchUp: Bool) -> Arrival {
         // Not the first rows: there was nothing to read further up, and
-        // only the settling below draws them (its deadline included).
-        if !following, !stage.settling, !shown.isEmpty {
+        // only the settling draws them (its deadline included).
+        if !following, !settling, !shown.isEmpty { return .below }
+        // Rows after the last while the thread is still settling after it
+        // opened are history catching up (the whole transcript arriving
+        // after the cached rows), and so are rows the app says it caught
+        // up on: not a reply, they go in with the thread kept at its
+        // bottom, not brought in from below.
+        if appends(new, to: shown), !settling, !catchUp { return .eased }
+        return new.last?.id != shown.last?.id ? .jump : .still
+    }
+
+    private func took(_ new: [TranscriptMessage], catchUp: Bool, toBottom: @escaping () -> Void) {
+        let arrival = Self.arrival(of: new, after: shown, following: following, settling: stage.settling, catchUp: catchUp)
+        if arrival == .below {
             // Read further up: the rows go in below, what is read
             // stays still (the list holds its top), and the pill
             // counts them.
@@ -659,7 +698,7 @@ public struct TranscriptView: View {
             }
             shown = new
             showPill(adding: added)
-        } else if appended {
+        } else if arrival == .eased {
             holdTop = true
             shown = new
             // The scroll once the list has the rows and the box its
@@ -680,7 +719,13 @@ public struct TranscriptView: View {
             }
         } else {
             let first = shown.isEmpty
-            let moved = new.last?.id != shown.last?.id
+            let moved = arrival == .jump
+            // History caught up on while a reply's rows were easing in:
+            // the jump takes over, with the bottom held from now.
+            if moved, catchUp {
+                stage.arrivalEnds?.cancel()
+                if holdTop { holdTop = false }
+            }
             // A page of earlier rows put in above while the top is
             // in view: the row that was first stays where it was,
             // rather than the list showing the page's own first.
