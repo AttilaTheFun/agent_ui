@@ -435,15 +435,15 @@ public struct TranscriptView: View {
             .plainListRow()
         }
         .listStyle(.plain)
-        // The pane's width, against a row's (`measured`).
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { centring.pane = $0 }
+        // The pane's frame, against a row's (`measured`).
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { centring.pane = $0 }
     }
 
-    /// A row's whole width as the list lays it out, against the list's own
+    /// A row's frame as the list lays it out, against the list's own
     /// (PaneCentring). Every row reports, so any row on screen keeps it
     /// current.
     private func measured(_ row: some View) -> some View {
-        row.onGeometryChange(for: CGFloat.self) { $0.size.width } action: { centring.row = $0 }
+        row.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { centring.row = $0 }
     }
 
     /// Drawn once its first rows have landed, over the held empty state.
