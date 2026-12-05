@@ -110,6 +110,9 @@ public struct TranscriptView: View {
     @State private var holdTop = false
     /// What the thread keeps for its choreography that nothing draws.
     @State private var stage = TranscriptChoreography()
+    /// The rows' leading room, so their column is centred in the pane as the
+    /// composer is (PaneCentring).
+    @State private var centring = PaneCentring()
 
     /// The rows drawn: the app's, as of its last change.
     @State private var shown: [TranscriptMessage]
@@ -411,27 +414,36 @@ public struct TranscriptView: View {
                     .onDisappear { stage.earlierInView = false }
                 }
                 // In the column, at the rows' left edge, as they will be.
-                if shown.isEmpty { emptyState.transcriptCell() }
+                if shown.isEmpty { measured(emptyState.transcriptCell(leading: centring.leading)) }
                 ForEach(TranscriptBlock.blocks(shown)) { block in
-                    Group {
+                    measured(Group {
                         switch block {
-                        case .message(let message): TranscriptRow(message: message).transcriptCell()
-                        case .calls(let run): ToolCallsRow(run: run).transcriptCell()
+                        case .message(let message): TranscriptRow(message: message).transcriptCell(leading: centring.leading)
+                        case .calls(let run): ToolCallsRow(run: run).transcriptCell(leading: centring.leading)
                         }
-                    }
+                    })
                     // Where the reader is (the viewport, and the row kept in
                     // place when rows above it go).
                     .onAppear { onScreen(block.id, true) }
                     .onDisappear { onScreen(block.id, false) }
                 }
-                StatusRow(busy: busy, status: status, activity: activity, error: error)
-                    .transcriptCell()
+                measured(StatusRow(busy: busy, status: status, activity: activity, error: error)
+                    .transcriptCell(leading: centring.leading))
                     .id(Self.bottom)
             }
             .listRowSeparator(.hidden)
             .plainListRow()
         }
         .listStyle(.plain)
+        // The pane's frame, against a row's (`measured`).
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { centring.pane = $0 }
+    }
+
+    /// A row's frame as the list lays it out, against the list's own
+    /// (PaneCentring). Every row reports, so any row on screen keeps it
+    /// current.
+    private func measured(_ row: some View) -> some View {
+        row.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { centring.row = $0 }
     }
 
     /// Drawn once its first rows have landed, over the held empty state.
@@ -837,7 +849,7 @@ public struct TranscriptView: View {
         if !shown.isEmpty, !revealed, let heldEmpty {
             List {
                 emptyState(title: heldEmpty.title, body: heldEmpty.body)
-                    .transcriptCell()
+                    .transcriptCell(leading: centring.leading)
                     .listRowSeparator(.hidden)
                     .plainListRow()
             }
