@@ -256,6 +256,17 @@ public struct AgentComposer<Controls: View, Attachments: View>: View {
             }
             .padding(.top, AgentComposerMetrics.gap)
             .padding(.leading, AgentComposerMetrics.gap)
+            // The whole box is the field's to tap: what isn't a control or
+            // the field itself (the room around the message, beside the
+            // controls) focuses it, so it is easy to hit while it sits
+            // where it did. Behind the rest, so a control or the field
+            // takes its own taps first.
+            .background {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture { focused.wrappedValue = true }
+                    .accessibilityHidden(true)
+            }
             // On the record: the words leave the box as the message
             // arrives in the thread, the same update.
             .onChange(of: sending) { _, now in if !now { sentWords = nil } }
