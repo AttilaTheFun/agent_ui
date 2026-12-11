@@ -7,7 +7,7 @@ import XCTest
 /// The composer's whole box is its field's to tap: a click in the room
 /// around the message (above it, below it, beside the controls) focuses
 /// the field, as a click on its words does, while the box looks as it did.
-/// Hosted in a window that is never shown, clicked with AppKit's own events.
+/// Hosted in a window shown in front, clicked with AppKit's own events.
 @MainActor
 final class ComposerTapTargetTests: XCTestCase {
     struct Harness: View {
@@ -44,15 +44,31 @@ final class ComposerTapTargetTests: XCTestCase {
     /// The composer hosted, its field unfocused, and the field's frame in
     /// the window (AppKit's: y up).
     private func host() throws -> (NSWindow, NSTextField, NSRect) {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 300), styleMask: [.borderless], backing: .buffered, defer: false)
+        // Shown and key, in the front app: SwiftUI takes a click's gesture
+        // only in a window that is.
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.regular)
+        let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 560, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: Harness())
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        addTeardownBlock { window.close() }
         window.layoutIfNeeded()
-        spin(0.3)
+        spin(0.5)
         let field = try XCTUnwrap(textField(in: try XCTUnwrap(window.contentView)), "no text field")
         window.makeFirstResponder(nil)
         spin()
         XCTAssertFalse(isFocused(field), "unfocused to begin with")
         return (window, field, field.convert(field.bounds, to: nil))
+    }
+
+    /// The control: a click on the field itself focuses it (the clicks
+    /// reach the window).
+    func testAClickOnTheFieldFocusesIt() throws {
+        let (window, field, frame) = try host()
+        click(NSPoint(x: frame.midX, y: frame.midY), in: window)
+        XCTAssertTrue(isFocused(field), "a click on the field")
     }
 
     /// Just above the message's first line, in the box's room around it.
