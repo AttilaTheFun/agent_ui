@@ -2,20 +2,22 @@ name: CI
 # AgentUI's CI, as Reviews' policy for Logan's protected repositories has it
 # (AttilaTheFun/reviews, docs/CI_POLICY.md; Logan, 7 Nov 2026):
 #
-# Every job runs on GitHub's own standard runners, as every public
-# repository's does (Logan, 15 Nov 2026): nothing of Shireworks' at run
-# time, no runner of its. Pull requests and main's commits run on GitHub's
-# Linux runners alone; Apple's targets build only at release verification,
-# on GitHub's `xcode-27` Macs (Logan, 13 Nov 2026: "i don't want to run
-# apple runners on every pr just release verification as they will be the
-# bottleneck"). Nothing here is signed and no secret is used: the job's own
-# token makes the draft.
+# Its Linux jobs run on Nimbus' runners (Logan, 12 Dec 2026: every CI job,
+# public repositories' too), `[self-hosted, agent_ui-ci]`, single-use
+# containers of Swift's image: a fork's pull request on GitHub's
+# `ubuntu-24.04`, and the jobs that call gh (propose, release) on GitHub's
+# too. Apple's targets build only at release verification, on GitHub's
+# `xcode-27` Macs until juicebox's macOS containers take them (Logan, 13
+# Nov 2026: "i don't want to run apple runners on every pr just release
+# verification as they will be the bottleneck"). Nothing here is signed and
+# no secret is used: the job's own token makes the draft.
 #
-# - A pull request runs one job, `container`, the required check, on
-#   `ubuntu-24.04`: it checks the rules. Every target imports SwiftUI, so
-#   nothing of the package builds on stock Linux: the build and the tests
-#   are verify's. A newer push cancels its run. A fork's pull request runs
-#   it too, with no secret. Each commit on main runs it as well.
+# - A pull request checks the rules once, on Nimbus (`container-nimbus`)
+#   or, a fork's, on GitHub (`container-github`); `container`, the
+#   required check, passes when that did. Each commit on main runs it on
+#   Nimbus as well. Every target imports SwiftUI, so nothing of the
+#   package builds on stock Linux: the build and the tests are verify's. A
+#   newer push cancels its run.
 # - What needs a Mac runs only by hand (workflow_dispatch on main, `run`):
 #   - `verify`: the tests on one of GitHub's own Macs, then the proof (the
 #     demo apps' first screens, compared with the pictures kept at the
@@ -69,8 +71,11 @@ defaults:
 jobs:
   # ---- Pull requests -------------------------------------------------------
 
-  container:
-    if: github.event_name == 'pull_request' || github.event_name == 'push'
+  # A fork's pull request (GitHub gives it no secrets): on GitHub's runner.
+  container-github:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -83,6 +88,46 @@ jobs:
       # behind an Apple platform's #if, one type per file.
       - name: Rules
         run: python3 Tools/check_rules.py
+
+  # A push to main, or a pull request from a branch of this repository: the
+  # same check on Nimbus' runners (a single-use container of Swift's image).
+  container-nimbus:
+    if: >-
+      github.event_name == 'push' ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: [self-hosted, agent_ui-ci]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      # The rules of AGENTS.md that must hold (Tools/check_rules.py): no
+      # unchecked concurrency, no dependencies, and in Sources/ no Combine
+      # or CoreGraphics, the Foundation other SwiftUIs' hosts lack only
+      # behind an Apple platform's #if, one type per file.
+      - name: Rules
+        run: python3 Tools/check_rules.py
+
+  # The required check, and main's head's: one check named container
+  # whichever runner ran it, passing when exactly one of the two ran and
+  # passed.
+  container:
+    if: always() && (github.event_name == 'pull_request' || github.event_name == 'push')
+    needs: [container-github, container-nimbus]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: The check passed
+        env:
+          ON_GITHUB: ${{ needs.container-github.result }}
+          ON_NIMBUS: ${{ needs.container-nimbus.result }}
+        run: |
+          echo "container-github: $ON_GITHUB, container-nimbus: $ON_NIMBUS"
+          case "$ON_GITHUB/$ON_NIMBUS" in
+            success/skipped | skipped/success) exit 0 ;;
+            *) exit 1 ;;
+          esac
 
   # ---- By hand: verify -----------------------------------------------------
 
@@ -183,7 +228,7 @@ jobs:
   # (Tools/released_pins.sh).
   pins:
     if: github.event_name == 'workflow_dispatch' && inputs.run == 'release'
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, agent_ui-ci]
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
