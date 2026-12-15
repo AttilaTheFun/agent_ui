@@ -2,8 +2,8 @@ import SwiftUI
 
 /// The send button, or what stands in its place: a spinner while a message
 /// is on its way, stop (with send-now and queue) while the agent works, a
-/// microphone while nothing is written and dictation is at hand (a
-/// waveform while it listens). A view of its own, the one that reads the
+/// microphone while nothing is written and dictation is at hand
+/// (ComposerMicrophone: push-to-talk). A view of its own, the one that reads the
 /// draft (is there anything to send?), so a keystroke redraws it and not
 /// its neighbours.
 struct ComposerSendButton: View {
@@ -17,10 +17,10 @@ struct ComposerSendButton: View {
     let actions: ComposerActions
     /// Whether sending now (cutting the turn short) is offered.
     let canSteer: Bool
-    /// Whether there is dictation here: the microphone starts listening,
-    /// or stops it while `listening`.
-    let canDictate: Bool
-    var listening = false
+    /// The microphone, where there is dictation (`Dictation`).
+    let microphone: ComposerMicrophone?
+    /// Dictation is listening or transcribing: the microphone stays, whatever is written.
+    var dictating = false
 
     private var canSend: Bool { !AgentText.isBlank(draft) || attachmentCount > 0 }
 
@@ -52,18 +52,9 @@ struct ComposerSendButton: View {
             Button(action: actions.stop) { Image(systemName: "stop.fill").agentCircleTarget(tint: AgentComposerMetrics.stopTint) }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Stop")
-        } else if listening, canDictate, let dictate = actions.dictate {
-            // Listening: the button stops it, and what was heard stays.
-            Button(action: dictate) { Image(systemName: "waveform").agentCircleTarget(tint: AgentComposerMetrics.stopTint) }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Stop dictating")
-                .accessibilityIdentifier("dictating")
-        } else if !canSend, canDictate, let dictate = actions.dictate {
-            // Nothing written: the microphone, where there is dictation.
-            Button(action: dictate) { Image(systemName: "mic.fill").agentCircleTarget() }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Dictate")
-                .accessibilityIdentifier("dictate")
+        } else if let microphone, dictating || !canSend {
+            // Nothing written, or dictating: the microphone (push-to-talk).
+            microphone
         } else {
             Button { actions.send(draft) } label: { Image(systemName: "arrow.up").agentCircleTarget() }
                 .buttonStyle(.plain)
