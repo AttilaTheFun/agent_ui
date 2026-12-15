@@ -29,10 +29,13 @@ public struct AgentComposer<Controls: View, Attachments: View>: View {
     let suggest: (String) -> [AgentSuggestion]
     /// Speech into the draft, where the app provides it.
     let dictation: (any Dictation)?
-    /// Dictation is listening: the words come into the draft as heard.
-    @State private var listening = false
-    /// What the draft was when listening began: what is heard follows it.
-    @State private var dictatedFrom = ""
+    /// Where dictation is: idle, listening, or transcribing.
+    @State private var dictationPhase = DictationPhase.idle
+    /// The last dictation put in the draft, while its words as heard
+    /// differ from it: the Original chip puts them back.
+    @State private var lastDictation: DictationResult?
+    /// Why dictation couldn't listen or transcribe, shown once.
+    @State private var dictationProblem: String?
     let pick: (AgentSuggestion) -> Void
     /// The conversations open from this one, a row each above the box.
     let subSessions: [SubSession]
@@ -118,12 +121,12 @@ public struct AgentComposer<Controls: View, Attachments: View>: View {
         actions.send = { words in fire(send, words: words) }
         actions.steer = steer.map { steer in { words in fire(steer, words: words) } }
         actions.stop = stop
-        actions.dictate = dictate
         actions.settle = { cleared in settle(cleared: cleared) }
         return actions
     }
 
     private func fire(_ action: () -> Void, words: String) {
+        lastDictation = nil
         handedOver = words
         action()
     }
@@ -173,6 +176,8 @@ public struct AgentComposer<Controls: View, Attachments: View>: View {
             if !subSessions.isEmpty {
                 SubSessionRows(items: subSessions, open: open, end: endSubSession)
             }
+            originalChip
+                .frame(maxWidth: .infinity, alignment: .trailing)
             Group {
                 if #available(iOS 26, macOS 26, *) {
                     GlassEffectContainer(spacing: 10) { box }
@@ -193,6 +198,11 @@ public struct AgentComposer<Controls: View, Attachments: View>: View {
             .alignmentGuide(.top) { $0[.bottom] + AgentComposerMetrics.gap }
         }
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { roomAbove = $0 }
+        .alert("Voice input", isPresented: Binding(get: { dictationProblem != nil }, set: { if !$0 { dictationProblem = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(dictationProblem ?? "")
+        }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // One inset, whatever the keyboard is doing: the bar is attached
         // with `safeAreaInset(edge: .bottom)`, and SwiftUI moves the safe
@@ -251,7 +261,8 @@ public struct AgentComposer<Controls: View, Attachments: View>: View {
                     }
                     #endif
                     ComposerSendButton(draft: $draft, busy: busy, sending: sending, attachmentCount: attachmentCount,
-                                       actions: heldActions, canSteer: steer != nil, canDictate: dictate != nil, listening: listening)
+                                       actions: heldActions, canSteer: steer != nil, microphone: microphone,
+                                       dictating: dictationPhase != .idle)
                 }
             }
             .padding(.top, AgentComposerMetrics.gap)
@@ -275,29 +286,34 @@ public struct AgentComposer<Controls: View, Attachments: View>: View {
 }
 
 extension AgentComposer {
-    /// What the microphone does: the app's dictation, started, or
-    /// stopped while listening. Nil where there is none.
-    var dictate: (() -> Void)? {
+    /// The microphone, where the app provides dictation: what it heard goes
+    /// into the draft, after what's there.
+    var microphone: ComposerMicrophone? {
         guard let dictation else { return nil }
-        return {
-            if listening {
-                dictation.stop()
-                listening = false
-                return
+        return ComposerMicrophone(dictation: dictation, phase: $dictationPhase, finished: { result in
+            draft = DictationInsertion.inserting(result.text, into: draft)
+            lastDictation = result.text != result.original ? result : nil
+        }, failed: { why in
+            dictationProblem = why
+        })
+    }
+
+    /// Above the box while the last dictation was cleaned: the words as
+    /// heard, a tap away.
+    @ViewBuilder var originalChip: some View {
+        if let last = lastDictation, dictationPhase == .idle {
+            Button {
+                if let restored = DictationInsertion.restoringOriginal(last, in: draft) { draft = restored }
+                lastDictation = nil
+            } label: {
+                Label("Original", systemImage: "arrow.uturn.backward")
+                    .font(.caption)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
             }
-            dictatedFrom = draft
-            listening = true
-            Task { @MainActor in
-                do {
-                    try await dictation.start { heard in
-                        guard listening else { return }
-                        let before = dictatedFrom
-                        draft = before.isEmpty || before.hasSuffix(" ") || heard.isEmpty ? before + heard : before + " " + heard
-                    }
-                } catch {
-                    listening = false
-                }
-            }
+            .buttonStyle(.bordered)
+            .accessibilityLabel("Use the words as heard")
+            .accessibilityIdentifier("dictation-original")
         }
     }
 }

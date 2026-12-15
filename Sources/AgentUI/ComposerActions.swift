@@ -13,8 +13,6 @@ final class ComposerActions {
     /// Sends them now, cutting the agent's turn short (nil: not offered).
     @ObservationIgnored var steer: ((String) -> Void)?
     @ObservationIgnored var stop: () -> Void = {}
-    /// Starts or stops dictation (nil: none here).
-    @ObservationIgnored var dictate: (() -> Void)?
     /// The draft changed after a hand-over: cleared, or kept.
     @ObservationIgnored var settle: (_ cleared: Bool) -> Void = { _ in }
 }
