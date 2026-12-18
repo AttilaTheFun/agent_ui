@@ -22,6 +22,15 @@ struct ComposerSendButton: View {
     /// Dictation is listening or transcribing: the microphone stays, whatever is written.
     var dictating = false
 
+    /// The menu's label: the stop circle with the room around it, the
+    /// same target as stop's and send's (`agentCircleTarget`). A menu is
+    /// hit only within its label, and this one used to be the bare circle,
+    /// so a tap just off it went to the box behind (which focuses the
+    /// field) and the menu took several tries to open.
+    static var busyActionsLabel: some View {
+        Image(systemName: "stop.fill").agentCircleTarget(tint: AgentComposerMetrics.stopTint)
+    }
+
     private var canSend: Bool { !AgentText.isBlank(draft) || attachmentCount > 0 }
 
     var body: some View {
@@ -41,10 +50,10 @@ struct ComposerSendButton: View {
                 Button { actions.send(draft) } label: { Label("Queue for after", systemImage: "clock") }
                 Button(role: .destructive, action: actions.stop) { Label("Stop", systemImage: "stop.fill") }
             } label: {
-                Image(systemName: "stop.fill")
+                Self.busyActionsLabel
             }
-            .agentCircleButton(tint: AgentComposerMetrics.stopTint)
-            .padding(AgentComposerMetrics.controlsRoom)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
             .accessibilityLabel("Stop, send now, or queue")
             .accessibilityIdentifier("busy-actions")
         } else if busy {

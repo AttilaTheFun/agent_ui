@@ -130,6 +130,18 @@ final class LayoutRegressionTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(target.width, circle + 2 * AgentComposerMetrics.gap)
         XCTAssertGreaterThanOrEqual(target.height, circle + AgentComposerMetrics.gap + AgentComposerMetrics.textInset)
     }
+
+    /// While the agent works with something written, the button is a menu
+    /// (send now, queue, stop): its target is the stop and send buttons'
+    /// own, never just the circle, and at least 44 points each way.
+    func testTheBusyMenuTargetIsTheSendButtonsTarget() {
+        let send = size(of: Image(systemName: "arrow.up").agentCircleTarget())
+        let menu = size(of: ComposerSendButton.busyActionsLabel)
+        XCTAssertEqual(menu.width, send.width, accuracy: 0.5)
+        XCTAssertEqual(menu.height, send.height, accuracy: 0.5)
+        XCTAssertGreaterThanOrEqual(menu.width, 44)
+        XCTAssertGreaterThanOrEqual(menu.height, 44)
+    }
 }
 
 /// Earlier rows put in above the thread: what keeps the row that was first
