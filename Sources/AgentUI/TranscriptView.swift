@@ -3,7 +3,11 @@
 // and in Visor. Each app maps its chat model to `TranscriptMessage`.
 
 import SwiftUI
-#if canImport(QuickLook)
+// Quick Look on Apple's platforms alone, as the files it opens
+// (TranscriptFiles, TranscriptImages) are: from isomer 0.72 the web and
+// Android import a QuickLook of Isomer's too, so canImport(QuickLook) alone
+// no longer means Apple.
+#if canImport(QuickLook) && (canImport(AppKit) || canImport(UIKit))
 import QuickLook
 #endif
 
@@ -96,7 +100,7 @@ public struct TranscriptView: View {
     /// shown by the system's preview where there is one, else the viewer.
     @State private var openedImage: String?
     @State private var openedCalls: [TranscriptMessage]?
-    #if canImport(QuickLook)
+    #if canImport(QuickLook) && (canImport(AppKit) || canImport(UIKit))
     /// The attachment as a file, for the system's preview (Quick Look).
     @State private var previewFile: URL?
     #endif
@@ -806,7 +810,7 @@ public struct TranscriptView: View {
         content
         .environment(\.openedTranscriptImage, $openedImage)
         .environment(\.openedToolCalls, $openedCalls)
-        #if canImport(QuickLook)
+        #if canImport(QuickLook) && (canImport(AppKit) || canImport(UIKit))
         // A picture in the transcript's own viewer, whose bar has its own
         // backing and reads over any picture (the system's preview draws
         // its title and buttons straight over a light one). Anything else
