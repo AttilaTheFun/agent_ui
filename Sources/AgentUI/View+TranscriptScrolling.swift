@@ -2,12 +2,16 @@ import SwiftUI
 
 extension View {
     /// Runs `action` when the height the scroll view shows its content in
-    /// changes (its frame, or its insets from the keyboard and the bars).
-    func onVisibleHeightChange(_ action: @escaping () -> Void) -> some View {
-        onScrollGeometryChange(for: CGFloat.self) { geometry in
-            geometry.containerSize.height - geometry.contentInsets.top - geometry.contentInsets.bottom
+    /// changes (its frame, or its insets from the keyboard and the bars),
+    /// with how much of it the bottom inset took: the room the keyboard
+    /// or the composer took from below, its frame the same (0 otherwise).
+    func onVisibleHeightChange(_ action: @escaping (_ takenBelow: CGFloat) -> Void) -> some View {
+        onScrollGeometryChange(for: VisibleRoom.self) { geometry in
+            VisibleRoom(container: geometry.containerSize.height, top: geometry.contentInsets.top,
+                        bottom: geometry.contentInsets.bottom)
         } action: { old, new in
-            if old != new { action() }
+            guard old.visible != new.visible else { return }
+            action(new.takenBelow(since: old))
         }
     }
 

@@ -65,6 +65,7 @@ final class TranscriptChoreography {
     var pillEnds: Task<Void, Never>?
     var quietEnds: Task<Void, Never>?
     var viewportEnds: Task<Void, Never>?
+    var liftEnds: Task<Void, Never>?
 
     /// Whether the rows that waited were history caught up on, let go of
     /// as they are taken.
