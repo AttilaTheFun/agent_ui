@@ -140,6 +140,9 @@ public struct TranscriptView: View {
     @State private var following = true
     /// Rows that came in below while not following, for the pill (0: none).
     @State private var unseen = 0
+    /// How far the rows are drawn above where the list has them, while the
+    /// room below them grows (`rise`).
+    @State private var lift: CGFloat = 0
     /// How long the pill stays after the last rows it counts came in
     /// (`EnvironmentValues.newRowsPillSeconds`).
     @Environment(\.newRowsPillSeconds) private var pillSeconds
@@ -388,7 +391,10 @@ public struct TranscriptView: View {
         // In steps, each a small expression: one long chain of modifiers
         // was more than some SwiftUIs' type checker would take in time.
         ScrollViewReader { proxy in
-            let toBottom = { proxy.scrollTo(Self.bottom, anchor: .bottom) }
+            let toBottom = {
+                land(proxy)
+                proxy.scrollTo(Self.bottom, anchor: .bottom)
+            }
             presenting(room(arrivals(opening(following(framed(rows), toBottom: toBottom), proxy: proxy, toBottom: toBottom),
                                      toBottom: toBottom), toBottom: toBottom))
         }
@@ -435,6 +441,9 @@ public struct TranscriptView: View {
                     .transcriptCell(leading: centring.leading))
                     .id(Self.bottom)
             }
+            // The rows, not the list: a list drawn raised lost its insets
+            // under the bars (`rise`).
+            .drawnRaised(by: lift)
             .listRowSeparator(.hidden)
             .plainListRow()
         }
@@ -784,10 +793,12 @@ public struct TranscriptView: View {
         // following: read further up, the thread stays where it is.
         // The keyboard dragged away with the list (dismissed interactively)
         // is the user's scroll: the thread is not taken to the bottom then.
-        .onVisibleHeightChange {
+        .onVisibleHeightChange { takenBelow in
             stage.roomMoved = .now
             logOften("room", "room changed: \(shown.count) rows, revealed \(revealed), following \(following)")
-            if following && !holdTop && !sending && !stage.userScrolling { withAnimation(.smooth(duration: 0.35)) { toBottom() } }
+            if following && !holdTop && !sending && !stage.userScrolling {
+                if takenBelow > 0 && drawsRaised { rise(by: takenBelow, toBottom: toBottom) } else { withAnimation(.smooth(duration: 0.35)) { toBottom() } }
+            }
             takeWhenQuiet(toBottom)
         }
         // On a Mac the composer bar's growth reaches the list as an
@@ -804,6 +815,54 @@ public struct TranscriptView: View {
             }
         }
     }
+
+    /// The keyboard coming up (or the composer growing) takes room from
+    /// below the rows all at once, while the keyboard itself takes about a
+    /// quarter of a second to get there. The list's own animated scroll
+    /// has a curve of its own whatever animation it is asked for, and it
+    /// fell behind the keyboard by as much as half its height: the rows
+    /// are drawn raised instead, with the keyboard's spring, and the list
+    /// scrolled to its end, still, once they are there.
+    private func rise(by height: CGFloat, toBottom: @escaping () -> Void) {
+        withAnimation(Self.keyboardSpring) { lift += height }
+        stage.liftEnds?.cancel()
+        stage.liftEnds = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: Self.keyboardSettles)
+            guard !Task.isCancelled else { return }
+            if following && !stage.userScrolling {
+                toBottom()
+            } else {
+                stage.liftEnds = nil
+                var still = Transaction()
+                still.disablesAnimations = true
+                withTransaction(still) { lift = 0 }
+            }
+        }
+    }
+
+    /// Ends a rise: the rows drawn where the list has them, and the list
+    /// at its end, still — one change, so nothing moves on screen. Before
+    /// every scroll to the end, so one asked for while the rows are drawn
+    /// raised (rows coming in as the keyboard comes up) does not take
+    /// them higher still.
+    private func land(_ proxy: ScrollViewProxy) {
+        stage.liftEnds?.cancel()
+        stage.liftEnds = nil
+        guard lift != 0 else { return }
+        var still = Transaction()
+        still.disablesAnimations = true
+        withTransaction(still) {
+            lift = 0
+            proxy.scrollTo(Self.bottom, anchor: .bottom)
+        }
+    }
+
+    /// A keyboard's own rise, as near as a spring has it, for rows that
+    /// start a frame after the keyboard: on the iOS 27 simulator, the
+    /// keyboard is nine tenths of the way up in about 200 ms.
+    static let keyboardSpring = Animation.smooth(duration: 0.2)
+    /// Long enough for `keyboardSpring` to be still.
+    static let keyboardSettles: UInt64 = 450_000_000
 
     /// What opens over the thread: an attachment, a run of tool calls.
     private func presenting(_ content: some View) -> some View {

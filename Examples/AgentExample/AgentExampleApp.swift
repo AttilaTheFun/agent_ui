@@ -17,7 +17,14 @@ struct AgentExampleApp: App {
 }
 
 struct AgentExampleScreen: View {
-    @State private var messages: [TranscriptMessage] = []
+    /// `-seed` starts with a long conversation, for checking how the
+    /// transcript follows the keyboard and the composer.
+    @State private var messages: [TranscriptMessage] = ProcessInfo.processInfo.arguments.contains("-seed")
+        ? (0..<24).map { index in
+            TranscriptMessage(id: "s\(index)", role: index.isMultiple(of: 2) ? .user : .assistant,
+                              text: "Message \(index): " + String(repeating: "a few words to fill the line ", count: 3))
+        }
+        : []
     @State private var streaming = ""
     @State private var activity: String?
     @State private var draft = ""
