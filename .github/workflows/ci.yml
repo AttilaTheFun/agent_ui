@@ -2,37 +2,35 @@ name: CI
 # AgentUI's CI, as Reviews' policy for Logan's protected repositories has it
 # (AttilaTheFun/reviews, docs/CI_POLICY.md; Logan, 7 Nov 2026):
 #
-# Its Linux jobs run on Nimbus' runners (Logan, 12 Dec 2026: every CI job,
-# public repositories' too), `[self-hosted, agent_ui-ci]`, single-use
-# containers of Swift's image: a fork's pull request on GitHub's
-# `ubuntu-24.04`, and the jobs that call gh (propose, release) on GitHub's
-# too. Apple's targets build only at release verification, on GitHub's
-# `xcode-27` Macs until juicebox's macOS containers take them (Logan, 13
-# Nov 2026: "i don't want to run apple runners on every pr just release
-# verification as they will be the bottleneck"). Nothing here is signed and
-# no secret is used: the job's own token makes the draft.
+# Every job runs on Nimbus' runners, none on GitHub's (Logan, 20 Dec 2026).
+# The rules and the pins run on `[self-hosted, agent_ui-ci]`, single-use
+# containers of Swift's image; verify, the draft and the release check on
+# `[self-hosted, ci]` (local/ci), whose juicebox is the Mac: Xcode 27.2, its
+# iOS simulators and a desktop session where the tests' windows draw
+# (AttilaTheFun/juicebox docs/ci-burn-down.md). Apple's targets build only
+# at release verification (Logan, 13 Nov 2026: "i don't want to run apple
+# runners on every pr just release verification as they will be the
+# bottleneck"). A fork's pull request reaches no Nimbus runner, so it has no
+# check until a branch of this repository carries it. Nothing here is
+# signed and no secret is used: the job's own token makes the draft.
 #
-# - A pull request checks the rules once, on Nimbus (`container-nimbus`)
-#   or, a fork's, on GitHub (`container-github`); `container`, the
-#   required check, passes when that did. Each commit on main runs it on
-#   Nimbus as well. Every target imports SwiftUI, so nothing of the
-#   package builds on stock Linux: the build and the tests are verify's. A
-#   newer push cancels its run.
+# - A pull request from a branch of this repository checks the rules
+#   (`container`, the required check). Each commit on main runs it as well.
+#   Every target imports SwiftUI, so nothing of the package builds on stock
+#   Linux: the build and the tests are verify's. A newer push cancels its
+#   run.
 # - What needs a Mac runs only by hand (workflow_dispatch on main, `run`):
-#   - `verify`: the tests on one of GitHub's own Macs, then the proof (the
+#   - `verify`: in juicebox, the tests built and run, then the proof (the
 #     demo apps' first screens, compared with the pictures kept at the
-#     previous release). Its last job, `verify`, keeps the `proof` artifact,
-#     and its success is the commit's tests passing. Run on a branch pushed
-#     at an earlier commit, it bisects a regression;
+#     previous release), kept as the `proof` artifact; its success is the
+#     commit's tests passing. Run on a branch pushed at an earlier commit,
+#     it bisects a regression;
 #   - `release`, with `version`: verify first, and the pins; only once they
 #     pass, a draft release v<version> on the commit, naming the run
 #     (propose). A library has no Alphas and no pre-releases.
 # - Logan's Release in Reviews publishes the draft, which makes its tag:
 #   `release` checks the commit is on main and was verified. Consumers pin
 #   the tag's version.
-#
-# The policy's verify leases a Mac; AgentUI's runs on GitHub's own
-# (`xcode-27`), free for a public repository (Logan, 5 Nov 2026).
 on:
   pull_request:
   push:
@@ -71,27 +69,10 @@ defaults:
 jobs:
   # ---- Pull requests -------------------------------------------------------
 
-  # A fork's pull request (GitHub gives it no secrets): on GitHub's runner.
-  container-github:
-    if: >-
-      github.event_name == 'pull_request' &&
-      github.event.pull_request.head.repo.full_name != github.repository
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      # The rules of AGENTS.md that must hold (Tools/check_rules.py): no
-      # unchecked concurrency, no dependencies, and in Sources/ no Combine
-      # or CoreGraphics, the Foundation other SwiftUIs' hosts lack only
-      # behind an Apple platform's #if, one type per file.
-      - name: Rules
-        run: python3 Tools/check_rules.py
-
   # A push to main, or a pull request from a branch of this repository: the
-  # same check on Nimbus' runners (a single-use container of Swift's image).
-  container-nimbus:
+  # rules, on Nimbus' runners (a single-use container of Swift's image). The
+  # required check, and main's head's.
+  container:
     if: >-
       github.event_name == 'push' ||
       (github.event_name == 'pull_request' &&
@@ -109,95 +90,45 @@ jobs:
       - name: Rules
         run: python3 Tools/check_rules.py
 
-  # The required check, and main's head's: one check named container
-  # whichever runner ran it, passing when exactly one of the two ran and
-  # passed.
-  container:
-    if: always() && (github.event_name == 'pull_request' || github.event_name == 'push')
-    needs: [container-github, container-nimbus]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - name: The check passed
-        env:
-          ON_GITHUB: ${{ needs.container-github.result }}
-          ON_NIMBUS: ${{ needs.container-nimbus.result }}
-        run: |
-          echo "container-github: $ON_GITHUB, container-nimbus: $ON_NIMBUS"
-          case "$ON_GITHUB/$ON_NIMBUS" in
-            success/skipped | skipped/success) exit 0 ;;
-            *) exit 1 ;;
-          esac
-
   # ---- By hand: verify -----------------------------------------------------
 
-  # The tests, built as macOS bundles on one of GitHub's Macs with its own
-  # Xcode (Tools/ci/build_tests.sh), then run on another (test).
-  build-tests:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: xcode-27
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-      - run: Tools/ci/build_tests.sh "$RUNNER_TEMP/bundles"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: test-bundles
-          path: ${{ runner.temp }}/bundles
-          if-no-files-found: error
-          retention-days: 1
-
-  # The bundles in an xcode-27 runner's desktop session, where
-  # AgentUIPackageTests' windows draw (Tools/ci/hosted_tests.sh).
-  test:
-    needs: build-tests
-    runs-on: xcode-27
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: test-bundles
-          path: ${{ runner.temp }}/bundles
-      - run: Tools/ci/hosted_tests.sh "$RUNNER_TEMP/bundles" --logs "$RUNNER_TEMP/test-logs"
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with:
-          name: test-logs
-          path: ${{ runner.temp }}/test-logs
-          retention-days: 7
-
-  # The proof: the demo apps' first screens, made on one of GitHub's Macs,
-  # and the tests' counts, in AttilaTheFun/reviews' proof format 2
-  # (Tools/ci/hosted_proof.sh), kept flat as the `proof` artifact. Nothing is
-  # compared here: Reviews compares a release's proof with the prior
-  # release's, item by item (Logan, 8 Nov 2026), and a release's proposal
-  # attaches it to the draft as proof.zip. It passes only when the tests did
-  # too: its success is the commit verified, which propose and the release
-  # job ask for.
+  # One job in juicebox (`juicebox-ci run`: macOS sees the checkout under
+  # /Volumes/SystemRoot, so what passes between steps is in .ci/): the tests
+  # built as macOS bundles with Xcode 27.2 (Tools/ci/build_tests.sh), run in
+  # its desktop session, where AgentUIPackageTests' windows draw
+  # (Tools/ci/hosted_tests.sh), then the proof: the demo apps' first screens
+  # on its iOS simulators and the tests' counts, in AttilaTheFun/reviews'
+  # proof format 2 (Tools/ci/hosted_proof.sh), kept flat as the `proof`
+  # artifact. Nothing is compared here: Reviews compares a release's proof
+  # with the prior release's, item by item (Logan, 8 Nov 2026), and a
+  # release's proposal attaches it to the draft as proof.zip. It passes only
+  # when the tests did too: its success is the commit verified, which
+  # propose and the release job ask for.
   verify:
-    needs: test
-    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
-    runs-on: xcode-27
-    timeout-minutes: 60
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: [self-hosted, ci]
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
         with:
           # The tags: a run by hand's proof says the newest's version.
           fetch-depth: 0
           fetch-tags: true
-      # The tests' logs, for the proof's tests item (the test job keeps them
-      # whatever its result).
-      - uses: actions/download-artifact@v4
-        continue-on-error: true
-        with:
-          name: test-logs
-          path: ${{ runner.temp }}/test-logs
+      - name: macOS (juicebox)
+        run: juicebox-ci up
+      - name: The tests, built
+        run: juicebox-ci run -- Tools/ci/build_tests.sh .ci/bundles
+      - name: The tests
+        id: tests
+        run: juicebox-ci run -- Tools/ci/hosted_tests.sh .ci/bundles --logs .ci/test-logs
       # Untrusted text reaches the shell through env, never ${{ }} in run.
       - name: The demo apps, built and pictured, and the proof
+        if: ${{ !cancelled() }}
         env:
           VERSION: ${{ inputs.version }}
-        run: Tools/ci/hosted_proof.sh --proof "$RUNNER_TEMP/proof" --tests "$RUNNER_TEMP/test-logs" ${VERSION:+--version "$VERSION"}
+        run: juicebox-ci run -- Tools/ci/hosted_proof.sh --proof .ci/proof --tests .ci/test-logs ${VERSION:+--version "$VERSION"}
+      - if: always()
+        run: juicebox-ci down || true
       # The proof's comparison with the prior release's, made once and kept
       # beside proof.json (proof-diff.json; AttilaTheFun/reviews'
       # docs/PROOF_FORMAT.md): Reviews shows it at once. Never fails the job.
@@ -206,21 +137,28 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          [ -f "$RUNNER_TEMP/proof/proof.json" ] || exit 0
-          python3 -I Tools/ci/proof_diff.py make "$RUNNER_TEMP/proof" || echo "::warning::the proof's comparison wasn't made"
+          [ -f .ci/proof/proof.json ] || exit 0
+          python3 -I Tools/ci/proof_diff.py make .ci/proof || echo "::warning::the proof's comparison wasn't made"
       # The proof whether the apps came up or not: a broken screen is what it's for.
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
           name: proof
-          path: ${{ runner.temp }}/proof
+          path: .ci/proof
           retention-days: 90
-      - if: needs.test.result != 'success'
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: test-logs
+          path: .ci/test-logs
+          if-no-files-found: ignore
+          retention-days: 7
+      - if: ${{ !cancelled() && steps.tests.outcome != 'success' }}
         run: |
           echo "::error::Not verified: the tests $TESTS"
           exit 1
         env:
-          TESTS: ${{ needs.test.result }}
+          TESTS: ${{ steps.tests.outcome }}
 
   # ---- By hand: a release proposed -----------------------------------------
 
@@ -240,7 +178,7 @@ jobs:
     if: >-
       always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
       inputs.run == 'release' && needs.verify.result == 'success' && needs.pins.result == 'success'
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, ci]
     timeout-minutes: 5
     permissions:
       # The draft release.
@@ -268,7 +206,7 @@ jobs:
   # and kept its proof). Nothing is built or published.
   release:
     if: github.event_name == 'release' && !github.event.release.prerelease && startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, ci]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
