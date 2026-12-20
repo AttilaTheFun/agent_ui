@@ -1,9 +1,9 @@
 #!/bin/bash
 # The demo apps' first screens (Examples/: AgentExample, SplitExample,
 # StackExample, TabbedExample), each built for the simulator, launched and
-# pictured. CI runs it on one of GitHub's Macs (Tools/ci/hosted_proof.sh),
-# which makes the release's proof of them; run here, it is a look before
-# pushing.
+# pictured. CI runs it in juicebox, the Mac in Nimbus' ci image
+# (Tools/ci/hosted_proof.sh), which makes the release's proof of them; run
+# here, it is a look before pushing.
 #
 #   Tools/proof.sh [version]          -> .proof/review-ios (or $PROOF_DIR)
 #
@@ -54,6 +54,19 @@ for device in "iPhone 17" "iPad Pro 13-inch (M5)"; do
   xcrun simctl erase "$sim"
   xcrun simctl boot "$sim"
   xcrun simctl bootstatus "$sim" >/dev/null
+  # Booted is not drawn: in juicebox the screen stays black (the same small
+  # frame) for a minute or two after bootstatus, and an app launched then
+  # never came up (AttilaTheFun/juicebox docs/ci-burn-down.md). Its home
+  # screen, wallpaper and all, is megabytes as a PNG: waited for, up to 5
+  # minutes, before anything is launched.
+  lit=""
+  for _ in $(seq 1 60); do
+    if xcrun simctl io "$sim" screenshot "$OUT/lit.png" >/dev/null 2>&1 &&
+      [ "$(wc -c < "$OUT/lit.png" | tr -d ' ')" -gt 1000000 ]; then lit=1; break; fi
+    sleep 5
+  done
+  rm -f "$OUT/lit.png"
+  [ -n "$lit" ] || { echo "$device: the simulator's screen never lit"; status=1; }
   # The status bar held still (~/Developer/AGENTS.md, "hold them still"): the
   # clock, the battery, Wi-Fi and cellular bars, and no carrier name or network
   # type, which otherwise drift from run to run. A whole date, for an iPad's
@@ -68,7 +81,7 @@ for device in "iPhone 17" "iPad Pro 13-inch (M5)"; do
     [ -n "$bundle" ] || { items+=("{\"name\":\"$app\",\"status\":\"failed\",\"notes\":\"not built\"}"); status=1; continue; }
     id="$(defaults read "$PWD/$bundle/Info" CFBundleIdentifier)"
     xcrun simctl install "$sim" "$bundle" && xcrun simctl launch "$sim" "$id" >/dev/null
-    sleep 5
+    sleep 10
     # Masked: a fresh simulator draws the Dynamic Island and another doesn't.
     if xcrun simctl io "$sim" screenshot --mask=black "$OUT/review-ios/$app.png" >/dev/null 2>&1; then
       items+=("{\"name\":\"$app\",\"status\":\"new\",\"capture\":\"$app.png\",\"device\":\"$device\"}")
