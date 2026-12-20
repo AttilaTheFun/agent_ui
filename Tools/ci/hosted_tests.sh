@@ -1,7 +1,6 @@
 #!/bin/bash
-# AgentUI's tests, built as macOS bundles (Tools/ci/build_tests.sh, the
-# build-tests job), run on one of GitHub's own Macs (`xcode-27`, the test
-# job), which a public repository has for free (Logan, 5 Nov 2026). Each bundle runs in the runner's desktop
+# AgentUI's tests, built as macOS bundles (Tools/ci/build_tests.sh), run in
+# juicebox, the Mac in Nimbus' ci image (the verify job). Each bundle runs in its desktop
 # session, where AgentUIPackageTests' windows draw, by Xcode's `xctest`
 # (`xcrun xctest`, as for any macOS logic test), with Xcode 27.2, the SDK
 # they are built with, where the image has it.

@@ -1,7 +1,6 @@
 #!/bin/bash
-# AgentUI's proof, on one of GitHub's own Macs (`xcode-27`: Xcode 27.2 and
-# its iOS simulators), which a public repository has for free, leaving OS
-# Server's macOS VMs to the agents (Logan, 5 Nov 2026): the four demo apps
+# AgentUI's proof, in juicebox, the Mac in Nimbus' ci image (Xcode 27.2 and
+# its iOS simulators; the verify job): the four demo apps
 # built and pictured by Tools/proof.sh, in AttilaTheFun/reviews' proof format
 # 2 (docs/PROOF_FORMAT.md). Nothing is compared here: Reviews compares a
 # release's proof with the prior release's, item by item, by id (Logan, 8 Nov

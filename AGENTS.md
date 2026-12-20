@@ -68,7 +68,7 @@ checked goes there too.
   -swift-version -Xswiftc 6 -Xswiftc -warnings-as-errors`), so run that
   before pushing. CI builds the tests so with Bazel on Linux
   (BUILD.bazel's copts, Tools/ci/build_tests.sh) on every pull request, and
-  its `verify` runs them on one of GitHub's own Macs (Tools/ci/hosted_tests.sh, `xcode-27`;
+  its `verify` runs them in juicebox, the Mac in Nimbus' ci image (Tools/ci/hosted_tests.sh;
   AgentUIPackageTests, which draws windows, in its desktop session). No `@unchecked Sendable`, and no shared singletons for
   view state: state a row needs from its thread goes through the
   environment (`openedTranscriptImage`).
@@ -104,11 +104,10 @@ checked goes there too.
 CI makes it, only when asked for by hand: CI's `workflow_dispatch` on main,
 `run: verify` for a look, or `run: release` with a `version`, which proposes
 the release as a draft once verify and the pins pass (pull requests and
-main's commits only check the rules, on GitHub's Linux runners: Apple's
+main's commits only check the rules, on Nimbus' Linux runners: Apple's
 targets build at release verification alone). The `verify` job runs
-`Tools/ci/hosted_proof.sh` on one of GitHub's own Macs (`xcode-27`, free
-for a public repository, leaving Shireworks' macOS VMs to the agents:
-Logan, 5 Nov 2026). It runs `Tools/proof.sh` there, which builds the four
+`Tools/ci/hosted_proof.sh` in juicebox, the Mac in Nimbus' ci image (every
+job on Nimbus' runners, none on GitHub's). It runs `Tools/proof.sh` there, which builds the four
 example apps for the iPhone simulator and pictures each one's first screen,
 and writes the `proof` artifact in AttilaTheFun/reviews' format 2
 (docs/PROOF_FORMAT.md): `proof.json`, the screens, and the macOS test

@@ -1,10 +1,9 @@
 #!/bin/bash
 # AgentUI's tests (the package's two test targets, Swift 6 mode, warnings as
 # errors), built as macos_unit_test bundles (MODULE.bazel, BUILD.bazel) for
-# one of GitHub's own Macs to run (Tools/ci/hosted_tests.sh, the test job).
-# CI builds them at release verification alone (the build-tests job), on
-# one of GitHub's `xcode-27` Macs with the Mac's own Xcode (27.2 where the
-# image has it), nothing of Shireworks'. On Linux they build as before,
+# a Mac to run (Tools/ci/hosted_tests.sh). CI builds them at release
+# verification alone (the verify job), in juicebox, the Mac in Nimbus' ci
+# image, with its own Xcode (27.2 where it has it). On Linux they build as before,
 # with rules_applecross and Xcode 27.2's SDK archive from Shireworks' files
 # (`--config=apple_on_linux`), for an agent's container.
 #
