@@ -124,7 +124,9 @@ with open(os.path.join(proof, "proof.json"), "w") as f:
     json.dump(document, f, indent=2); f.write("\n")
 print(json.dumps(document, indent=2))
 summary = os.environ.get("GITHUB_STEP_SUMMARY")
-if summary:
+# In juicebox the runner's summary file is on Linux's side, out of the Mac's
+# sight: no summary then.
+if summary and os.path.isdir(os.path.dirname(summary)):
     lines = [f"### Proof of {commit[:7]} ({version}), format 2", "", "Reviews compares it with the prior release's, item by item.", "",
              "| Item | |", "| --- | --- |"]
     lines += [f"| {i['id']} | " + (f"{i['width']}×{i['height']}" if i["kind"] == "screen" else f"{i['result']}: {i['tests']} tests, {i['failures']} failures") + " |" for i in items]
