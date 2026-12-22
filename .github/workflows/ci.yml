@@ -119,12 +119,12 @@ jobs:
       - name: The tests, built
         # A juicebox that hangs (its darlingserver gone: juicebox#175) ends here: 2-3 times its usual 1-2 minutes (a cold cache, a few).
         timeout-minutes: 10
-        run: juicebox-ci run -- Tools/ci/build_tests.sh .ci/bundles
+        run: juicebox-ci run --timeout 480 -- Tools/ci/build_tests.sh .ci/bundles
       - name: The tests
         id: tests
         # A juicebox that hangs (its darlingserver gone: juicebox#175) ends here: its usual 15 seconds, with room for a slow start.
         timeout-minutes: 5
-        run: juicebox-ci run -- Tools/ci/hosted_tests.sh .ci/bundles --logs .ci/test-logs
+        run: juicebox-ci run --timeout 240 -- Tools/ci/hosted_tests.sh .ci/bundles --logs .ci/test-logs
       # Untrusted text reaches the shell through env, never ${{ }} in run.
       - name: The demo apps, built and pictured, and the proof
         if: ${{ !cancelled() }}
@@ -132,7 +132,7 @@ jobs:
         timeout-minutes: 20
         env:
           VERSION: ${{ inputs.version }}
-        run: juicebox-ci run -- Tools/ci/hosted_proof.sh --proof .ci/proof --tests .ci/test-logs ${VERSION:+--version "$VERSION"}
+        run: juicebox-ci run --timeout 1080 -- Tools/ci/hosted_proof.sh --proof .ci/proof --tests .ci/test-logs ${VERSION:+--version "$VERSION"}
       - if: always()
         run: juicebox-ci down || true
       # The proof's comparison with the prior release's, made once and kept
