@@ -29,7 +29,7 @@ done
 printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' \
     || { echo "::error::not a version, MAJOR.MINOR.PATCH: $version"; exit 1; }
 tag="v$version"
-newest="$(git tag --list 'v[0-9]*' --sort=-v:refname | head -1)"
+newest="$(git tag --list 'v[0-9]*' --sort=-v:refname | sed -n 1p)"
 if [ -n "$newest" ]; then
     later="$(printf '%s\n%s\n' "$newest" "$tag" | sort -V | tail -1)"
     if [ "$newest" = "$tag" ] || [ "$later" != "$tag" ]; then

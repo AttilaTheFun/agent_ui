@@ -48,7 +48,7 @@ for device in "iPhone 17" "iPad Pro 13-inch (M5)"; do
   # A simulator of its own for each device, erased first; one at a time.
   name="AgentUI proof"
   [ "$device" = "iPhone 17" ] || name="AgentUI proof iPad"
-  sim="$(xcrun simctl list devices | grep -F "$name (" | grep -o '[0-9A-F-]\{36\}' | head -1)"
+  sim="$(xcrun simctl list devices | grep -F "$name (" | grep -o '[0-9A-F-]\{36\}' | sed -n 1p)"
   [ -n "$sim" ] || sim="$(xcrun simctl create "$name" "$device" "$(runtime_for "$device")")"
   xcrun simctl shutdown "$sim" 2>/dev/null || true
   xcrun simctl erase "$sim"

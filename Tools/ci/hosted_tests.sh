@@ -26,7 +26,7 @@ done
 if [ -z "${DEVELOPER_DIR:-}" ] && [ -d /Applications/Xcode_27.2.app ]; then
     export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer
 fi
-xcodebuild -version | head -1
+xcodebuild -version | sed -n 1p
 
 work="$(mktemp -d)"
 finished=""
@@ -48,7 +48,7 @@ for zip in "$bundles"/*.zip; do
     name="$(basename "$zip" .zip)"
     mkdir -p "$work/$name" "$work/logs/$name"
     ditto -x -k "$zip" "$work/$name"
-    bundle="$(find "$work/$name" -maxdepth 1 -name '*.xctest' | head -1)"
+    bundle="$(find "$work/$name" -maxdepth 1 -name '*.xctest' | sed -n 1p)"
     [ -n "$bundle" ] || { echo "::error::$name: no .xctest in its zip"; status=1; continue; }
     echo "::group::$name"
     started=$SECONDS
@@ -59,7 +59,7 @@ for zip in "$bundles"/*.zip; do
     executed="$(grep -E 'Executed [0-9]+ tests?' "$work/logs/$name/test.log" | tail -1 | sed 's/^[[:space:]]*//' || true)"
     # Its failures alone (XCTest's `error: -[Class test]` lines): the system
     # logs its own errors there too (Contacts' store, in a runner's session).
-    grep -E 'error: -\[|failed \(' "$work/logs/$name/test.log" | head -40 || true
+    grep -E 'error: -\[|failed \(' "$work/logs/$name/test.log" | sed -n '1,40p' || true
     echo "::endgroup::"
     if [ "$result" -eq 0 ]; then
         echo "$name PASSED in $((SECONDS - started))s: ${executed:-no count}"
