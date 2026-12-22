@@ -26,7 +26,7 @@ proof="${2:-}"
 for name in GH_TOKEN GITHUB_REPOSITORY GITHUB_SHA GITHUB_SERVER_URL GITHUB_RUN_ID; do
     [ -n "${!name:-}" ] || { echo "$me: no $name" >&2; exit 1; }
 done
-printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' \
+printf '%s' "$version" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' > /dev/null \
     || { echo "::error::not a version, MAJOR.MINOR.PATCH: $version"; exit 1; }
 tag="v$version"
 newest="$(git tag --list 'v[0-9]*' --sort=-v:refname | sed -n 1p)"
