@@ -32,7 +32,7 @@ if [ "$(uname -s)" = Darwin ]; then
     if [ -z "${DEVELOPER_DIR:-}" ] && [ -d /Applications/Xcode_27.2.app ]; then
         export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer
     fi
-    xcodebuild -version | head -1
+    xcodebuild -version | sed -n 1p
     flags=""
     echo "This Mac: $(sysctl -n hw.ncpu) CPUs, $(($(sysctl -n hw.memsize) / 1073741824)) GB memory"
 else

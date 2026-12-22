@@ -64,7 +64,7 @@ cleanup() {
 trap cleanup EXIT
 
 echo "::group::Xcode and XcodeGen"
-xcodebuild -version | head -1
+xcodebuild -version | sed -n 1p
 xcrun simctl list runtimes | grep -i '^ios' || true
 # XcodeGen's release, checked against the sum above.
 curl -fsSL -o "$work/xcodegen.zip" "$XCODEGEN_URL"
