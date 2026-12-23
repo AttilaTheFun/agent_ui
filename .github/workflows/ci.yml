@@ -3,15 +3,14 @@ name: CI
 # (AttilaTheFun/reviews, docs/CI_POLICY.md; Logan, 7 Nov 2026):
 #
 # Every job runs on Nimbus' runners, none on GitHub's (Logan, 20 Dec 2026).
-# The rules and the pins run on `[self-hosted, agent_ui-ci]`, single-use
-# containers of Swift's image; verify, the draft and the release check on
-# `[self-hosted, ci]` (local/ci), whose juicebox is the Mac: Xcode 27.2, its
-# iOS simulators and a desktop session where the tests' windows draw
-# (AttilaTheFun/juicebox docs/ci-burn-down.md). Apple's targets build only
-# at release verification (Logan, 13 Nov 2026: "i don't want to run apple
-# runners on every pr just release verification as they will be the
-# bottleneck"). A fork's pull request reaches no Nimbus runner, so it has no
-# check until a branch of this repository carries it. Nothing here is
+# They are single-use containers of one image, `[self-hosted, ci]`
+# (local/ci), whose juicebox is the Mac: Xcode 27.2, its iOS simulators and
+# a desktop session where the tests' windows draw (AttilaTheFun/juicebox
+# docs/ci-burn-down.md); the rules and the pins need none of that. Apple's
+# targets build only at release verification (Logan, 13 Nov 2026: "i don't
+# want to run apple runners on every pr just release verification as they will
+# be the bottleneck"). A fork's pull request reaches no Nimbus runner, so it
+# has no check until a branch of this repository carries it. Nothing here is
 # signed and no secret is used: the job's own token makes the draft.
 #
 # - A pull request from a branch of this repository checks the rules
@@ -70,14 +69,13 @@ jobs:
   # ---- Pull requests -------------------------------------------------------
 
   # A push to main, or a pull request from a branch of this repository: the
-  # rules, on Nimbus' runners (a single-use container of Swift's image). The
-  # required check, and main's head's.
+  # rules, on Nimbus' runners. The required check, and main's head's.
   container:
     if: >-
       github.event_name == 'push' ||
       (github.event_name == 'pull_request' &&
        github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: [self-hosted, agent_ui-ci]
+    runs-on: [self-hosted, ci]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -172,7 +170,7 @@ jobs:
   # (Tools/released_pins.sh).
   pins:
     if: github.event_name == 'workflow_dispatch' && inputs.run == 'release'
-    runs-on: [self-hosted, agent_ui-ci]
+    runs-on: [self-hosted, ci]
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4

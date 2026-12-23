@@ -8,11 +8,12 @@ what the pieces are.
 
 This repo is public. Every change to `main` goes through a pull request:
 `main` is protected, direct pushes are rejected, and CI's one check,
-`container` (the rules, then the package and its tests built on Linux),
-must pass on main's head before a pull request can merge. The tests run
-on a Mac by hand (`run: verify`), and every release proposal runs them
-(Reviews' docs/CI_POLICY.md). Keep each pull request
-to one focused change, and say in it how the change was verified.
+`container` (the rules; every target imports SwiftUI, so nothing of the
+package builds on Linux), must pass on main's head before a pull request
+can merge. The tests are built and run by hand (`run: verify`, in
+juicebox's macOS), and every release proposal runs them (Reviews'
+docs/CI_POLICY.md). Keep each pull request to one focused change, and say
+in it how the change was verified.
 
 ## Layout
 
@@ -66,11 +67,11 @@ checked goes there too.
   SwiftUIs these sources build against are not ready for 6; CI holds the
   code to the Swift 6 mode with warnings as errors (`swift test -Xswiftc
   -swift-version -Xswiftc 6 -Xswiftc -warnings-as-errors`), so run that
-  before pushing. CI builds the tests so with Bazel on Linux
-  (BUILD.bazel's copts, Tools/ci/build_tests.sh) on every pull request, and
-  its `verify` runs them on one of GitHub's own Macs (Tools/ci/hosted_tests.sh, `xcode-27`;
-  AgentUIPackageTests, which draws windows, in its desktop session). No `@unchecked Sendable`, and no shared singletons for
-  view state: state a row needs from its thread goes through the
+  before pushing. CI's `verify`, by hand, builds the tests so
+  (Tools/ci/build_tests.sh) and runs them in juicebox's macOS
+  (Tools/ci/hosted_tests.sh; AgentUIPackageTests, which draws windows, in
+  its desktop session). No `@unchecked Sendable`, and no shared singletons
+  for view state: state a row needs from its thread goes through the
   environment (`openedTranscriptImage`).
 - Views are main-actor isolated by their conformance to `View`, on Apple's
   SwiftUI and on Isomer's (since Isomer 0.14), so a view needs no explicit
