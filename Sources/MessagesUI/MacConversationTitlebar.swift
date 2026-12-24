@@ -10,29 +10,39 @@ import SwiftUI
 /// with everything else intact.
 ///
 /// The app updates `title` (nil on the inbox) and gets `onTap` when the
-/// avatar or pill is clicked. The avatar sits up in the bar, where the
-/// titlebar takes every click, so a local event monitor takes those first.
+/// avatar or pill is clicked. Without a title the accessory is hidden: its
+/// band would otherwise push the pane's content down. The avatar sits up in
+/// the bar, where the titlebar takes every click, so a local event monitor
+/// takes those first.
 @MainActor
 public final class MacConversationTitlebar: ObservableObject {
     /// What to draw, or nothing.
-    @Published public var title: (name: String, avatar: AvatarSource, presence: Presence)?
+    @Published public var title: (name: String, avatar: AvatarSource, presence: Presence)? {
+        didSet { showOrHide() }
+    }
     public var onTap: () -> Void = {}
 
+    private var accessory: NSTitlebarAccessoryViewController?
     private var hosting: NSHostingView<TitleView>?
     private var monitor: Any?
-    private var attached = false
-    private var observer: NSObjectProtocol?
+    private var observers: [any NSObjectProtocol] = []
 
     public init() {}
 
-    /// Attaches to the first titled, toolbar-bearing window that becomes
-    /// key (or is key already).
+    /// Attaches to the first titled, toolbar-bearing window that is key. A
+    /// window can be key before it has a toolbar (an app whose first screen
+    /// has none) and doesn't become key again when it gets one, so its
+    /// updates are watched too, until the accessory is attached.
     public func install() {
-        observer = NotificationCenter.default.addObserver(
-            forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main
-        ) { [weak self] note in
-            let window = note.object as? NSWindow
-            MainActor.assumeIsolated { self?.attach(to: window) }
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didUpdateNotification] {
+            observers.append(NotificationCenter.default.addObserver(
+                forName: name, object: nil, queue: .main
+            ) { [weak self] note in
+                let window = note.object as? NSWindow
+                MainActor.assumeIsolated {
+                    if window?.isKeyWindow == true { self?.attach(to: window) }
+                }
+            })
         }
         Task { [weak self] in
             self?.attach(to: NSApp.keyWindow ?? NSApp.windows.first { $0.styleMask.contains(.titled) })
@@ -40,21 +50,29 @@ public final class MacConversationTitlebar: ObservableObject {
     }
 
     public func attach(to window: NSWindow?) {
-        guard !attached, let window, window.styleMask.contains(.titled), window.toolbar != nil else { return }
-        attached = true
+        guard accessory == nil, let window, window.styleMask.contains(.titled), window.toolbar != nil else { return }
+        observers.forEach(NotificationCenter.default.removeObserver)
+        observers = []
         let accessory = NSTitlebarAccessoryViewController()
         accessory.layoutAttribute = .bottom
         let hosting = NSHostingView(rootView: TitleView(model: self))
         hosting.frame.size.height = ConversationTitle.macHang + 8
         accessory.view = hosting
         window.addTitlebarAccessoryViewController(accessory)
+        self.accessory = accessory
         self.hosting = hosting
+        showOrHide()
         monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
             guard let self, let rect = self.avatarRect(in: event.window),
                   rect.contains(event.locationInWindow) else { return event }
             self.onTap()
             return nil
         }
+    }
+
+    private func showOrHide() {
+        let hidden = title == nil
+        if let accessory, accessory.isHidden != hidden { accessory.isHidden = hidden }
     }
 
     /// The avatar in the window's coordinates (origin bottom left):
