@@ -25,8 +25,11 @@ final class PaneCentring {
 
     /// Whole points, and only a change written. The row's own leading
     /// padding (`leading`) is inside its frame, so it doesn't feed back.
+    /// Only a row inside its list counts: Isomer's on Android gives a row's
+    /// frame without what is beside the list (a split view's sidebar), and
+    /// twice the sidebar's width pushed the messages out of sight.
     private func measure() {
-        guard pane.width > 0, row.width > 0 else { return }
+        guard pane.width > 0, row.width > 0, row.minX >= pane.minX - 1, row.maxX <= pane.maxX + 1 else { return }
         let before = row.minX - pane.minX
         let after = pane.maxX - row.maxX
         let leading = max(0, (after - before).rounded())
