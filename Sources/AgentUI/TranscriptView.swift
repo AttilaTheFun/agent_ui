@@ -658,6 +658,7 @@ public struct TranscriptView: View {
     /// to rows that came in, settling on its end) stops where it is.
     private func yieldToUser() {
         stage.arrivalEnds?.cancel()
+        stage.arrivalWaits = nil
         if holdTop { holdTop = false }
         if stage.settling {
             stage.settlingEnds?.cancel()
@@ -716,6 +717,11 @@ public struct TranscriptView: View {
         return new.last?.id != shown.last?.id || (grown && catchUp && !settling) ? .jump : .still
     }
 
+    /// How long the list takes to have rows put in, before the scroll to them.
+    static let arrivalLands: Duration = .milliseconds(60)
+    /// The longest a scroll waits for changes that keep coming.
+    static let arrivalWait: Duration = .milliseconds(120)
+
     private func took(_ new: [TranscriptMessage], catchUp: Bool, toBottom: @escaping () -> Void) {
         let arrival = Self.arrival(of: new, after: shown, following: following, settling: stage.settling, catchUp: catchUp)
         if arrival == .below {
@@ -741,9 +747,17 @@ public struct TranscriptView: View {
             // change): a scroll made before either has landed
             // measures against the old and goes nowhere.
             stage.arrivalEnds?.cancel()
+            // Changes that keep coming (words as they are written) each
+            // put the scroll off, but never past `arrivalWait` from the
+            // first it is for: the end would run away until they stopped.
+            let now = ContinuousClock.now
+            let since = stage.arrivalWaits ?? now
+            stage.arrivalWaits = since
+            let wait = min(Self.arrivalLands, Self.arrivalWait - (now - since))
             stage.arrivalEnds = Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 60_000_000)
+                if wait > .zero { try? await Task.sleep(for: wait) }
                 guard !Task.isCancelled else { return }
+                stage.arrivalWaits = nil
                 withAnimation(.smooth(duration: 0.3)) { toBottom() }
                 try? await Task.sleep(nanoseconds: 350_000_000)
                 guard !Task.isCancelled else { return }
@@ -759,6 +773,7 @@ public struct TranscriptView: View {
             // the jump takes over, with the bottom held from now.
             if moved, catchUp {
                 stage.arrivalEnds?.cancel()
+                stage.arrivalWaits = nil
                 if holdTop { holdTop = false }
             }
             // A page of earlier rows put in above while the top is

@@ -51,6 +51,28 @@ final class NewRowsTests: XCTestCase {
         XCTAssertEqual(TranscriptView.newRows(in: withRun + [row("d", calls: ["Bash: pwd"])], after: withRun), 0)
     }
 
+    /// Rows that only change in place are not new: a last message that
+    /// grows, one further up that does, a run's calls counting up. A first
+    /// call after a message's words is: it is drawn as a row of its own.
+    func testRowsThatChangeInPlaceAreNotCounted() {
+        let old = [row("a", .user), row("b", calls: ["Bash: ls"]), row("c")]
+        var longer = old
+        longer[2].text += ", and more"
+        XCTAssertEqual(TranscriptView.newRows(in: longer, after: old), 0)
+        var further = old
+        further[1].activities = ["Bash: ls, done"]
+        XCTAssertEqual(TranscriptView.newRows(in: further, after: old), 0)
+        further[0].text += ", edited"
+        XCTAssertEqual(TranscriptView.newRows(in: further, after: old), 0)
+        let run = old + [row("d", calls: ["Bash: ls"])]
+        var counted = run
+        counted[3].activities.append("Bash: pwd")
+        XCTAssertEqual(TranscriptView.newRows(in: counted, after: run), 0)
+        var calling = old
+        calling[2].activities = ["Bash: ls"]
+        XCTAssertEqual(TranscriptView.newRows(in: calling, after: old), 1)
+    }
+
     /// Earlier rows put in above are not new; rows that replace all the
     /// old are not counted.
     func testEarlierOrReplacedRowsAreNotCounted() {
