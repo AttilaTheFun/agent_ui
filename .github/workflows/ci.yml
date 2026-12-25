@@ -113,7 +113,11 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
       - name: macOS (juicebox)
-        run: juicebox-ci up
+        # Bazel's caches are under /var/cache (Nimbus' .bazelrc), which this macOS lacks and only root can make: without it
+        # Bazel ends with "could not acquire lock on repo contents cache". local/ci:21 makes it itself: then only the first line.
+        run: |
+          juicebox-ci up
+          juicebox-ci run --root --timeout 60 -- /bin/sh -c 'mkdir -p /private/var/cache && chown 501:20 /private/var/cache'
       - name: The tests, built
         # A juicebox that hangs (its darlingserver gone: juicebox#175) ends here: 2-3 times its usual 1-2 minutes (a cold cache, a few).
         timeout-minutes: 10
