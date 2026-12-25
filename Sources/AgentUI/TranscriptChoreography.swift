@@ -62,6 +62,8 @@ final class TranscriptChoreography {
     var revealEnds: Task<Void, Never>?
     var keptEnds: Task<Void, Never>?
     var arrivalEnds: Task<Void, Never>?
+    /// When the first change not yet scrolled to went in.
+    var arrivalWaits: ContinuousClock.Instant?
     var pillEnds: Task<Void, Never>?
     var quietEnds: Task<Void, Never>?
     var viewportEnds: Task<Void, Never>?
