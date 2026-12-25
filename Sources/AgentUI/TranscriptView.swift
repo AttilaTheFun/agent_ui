@@ -341,6 +341,15 @@ public struct TranscriptView: View {
         return new.contains { $0.id == last.id }
     }
 
+    /// Whether `new` is `old` with its last rows changed in place: more
+    /// words, or the calls an agent makes after them, which join the
+    /// message already there (and are drawn as a row of their own). The
+    /// end goes down as far as with a new message, whose id would say so.
+    static func grows(_ new: [TranscriptMessage], from old: [TranscriptMessage]) -> Bool {
+        guard let last = new.last, let was = old.last, last.id == was.id else { return false }
+        return last != was || (new.count == old.count && new != old)
+    }
+
     /// Whether an attachment is a picture, by its name: one the
     /// transcript's own viewer shows, rather than the system's preview.
     static func isPicture(_ reference: String) -> Bool {
@@ -573,8 +582,7 @@ public struct TranscriptView: View {
         // up to them, so every row comes in from the bottom. (The
         // list's own insert animation fades a row in where it will sit
         // and slides the rows under it down.) Anything else (the rows
-        // replaced whole, earlier ones loaded, a row's words) is not
-        // animated.
+        // replaced whole, earlier ones loaded) is not animated.
     private func arrivals(_ content: some View, toBottom: @escaping () -> Void) -> some View {
         content
         .onChange(of: messages) { _, new in
@@ -677,15 +685,15 @@ public struct TranscriptView: View {
         /// Read further up: the rows go in below what is read, counted on
         /// the pill. No scroll.
         case below
-        /// A reply: the rows go in under what is seen, and the thread
-        /// eases down to them. One animated scroll.
+        /// A reply, or more of one: the rows go in under what is seen, and
+        /// the thread eases down to them. One animated scroll.
         case eased
         /// The end moved by more than an arrival (the first rows, history
         /// caught up on): one jump to the end, kept there while the rows
         /// are laid out.
         case jump
-        /// The end did not move (a row's words, rows let go of above):
-        /// no scroll.
+        /// The end did not move (earlier rows put in, rows let go of
+        /// above): no scroll.
         case still
     }
 
@@ -702,8 +710,10 @@ public struct TranscriptView: View {
         // after the cached rows), and so are rows the app says it caught
         // up on: not a reply, they go in with the thread kept at its
         // bottom, not brought in from below.
-        if appends(new, to: shown), !settling, !catchUp { return .eased }
-        return new.last?.id != shown.last?.id ? .jump : .still
+        let grown = grows(new, from: shown)
+        if appends(new, to: shown) || grown, !settling, !catchUp { return .eased }
+        // Grown while settling: the settling keeps to the end by itself.
+        return new.last?.id != shown.last?.id || (grown && catchUp && !settling) ? .jump : .still
     }
 
     private func took(_ new: [TranscriptMessage], catchUp: Bool, toBottom: @escaping () -> Void) {

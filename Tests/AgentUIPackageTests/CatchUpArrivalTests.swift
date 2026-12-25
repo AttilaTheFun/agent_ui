@@ -56,11 +56,35 @@ final class CatchUpArrivalTests: XCTestCase {
         XCTAssertEqual(result.count, 0)
     }
 
-    /// Rows that did not move the end (a row's words changed) scroll for
+    /// An agent's words come first and the call it makes after them joins
+    /// the same message: the end goes down without a new last message,
+    /// and the thread stood short of it until the next one came.
+    func testALastMessageThatGrowsEasesIn() {
+        let calling = [TranscriptMessage(id: "a", role: .assistant, text: "row a", activities: ["Bash"])]
+        XCTAssertEqual(scrolls([(calling, false)], from: rows("a")).arrivals, [.eased])
+        let longer = [TranscriptMessage(id: "a", role: .assistant, text: "row a, and more")]
+        XCTAssertEqual(scrolls([(longer, false)], from: rows("a")).arrivals, [.eased])
+        // Caught up on: one jump. Read further up: no scroll.
+        XCTAssertEqual(scrolls([(calling, true)], from: rows("a")).arrivals, [.jump])
+        XCTAssertEqual(scrolls([(calling, false)], from: rows("a"), following: false).arrivals, [.below])
+        // While the thread settles after opening, that keeps to the end.
+        XCTAssertEqual(TranscriptView.arrival(of: calling, after: rows("a"), following: true, settling: true, catchUp: false), .still)
+    }
+
+    /// A row before the last that grows moves the end down as well.
+    func testARowAboveTheLastThatGrowsEasesIn() {
+        let before = rows("a", "b")
+        var after = before
+        after[0].activities = ["Bash"]
+        XCTAssertEqual(scrolls([(after, false)], from: before).arrivals, [.eased])
+    }
+
+    /// Rows put in or let go of above, with the last as it was, scroll for
     /// nothing, caught up on or not.
     func testRowsThatDoNotMoveTheEndDoNotScroll() {
-        let edited = [TranscriptMessage(id: "a", role: .assistant, text: "row a, edited")]
-        XCTAssertEqual(scrolls([(edited, true)], from: rows("a")).arrivals, [.still])
-        XCTAssertEqual(scrolls([(edited, false)], from: rows("a")).arrivals, [.still])
+        for catchUp in [true, false] {
+            XCTAssertEqual(scrolls([(rows("a", "b", "c"), catchUp)], from: rows("b", "c")).arrivals, [.still])
+            XCTAssertEqual(scrolls([(rows("b", "c"), catchUp)], from: rows("a", "b", "c")).arrivals, [.still])
+        }
     }
 }
