@@ -7,12 +7,11 @@ what the pieces are.
 ## Changes
 
 This repo is public. Every change to `main` goes through a pull request:
-`main` is protected, direct pushes are rejected, and CI's one check,
-`container` (the rules; every target imports SwiftUI, so nothing of the
-package builds on Linux), must pass on main's head before a pull request
-can merge. The tests are built and run by hand (`run: verify`, in
-juicebox's macOS), and every release proposal runs them (Reviews'
-docs/CI_POLICY.md). Keep each pull request to one focused change, and say
+`main` is protected, direct pushes are rejected, and CI's one check, `pr`
+(the rules, then the tests built and run in juicebox's macOS), must pass
+before a pull request can merge. `main` runs the same after each merge, and
+`release`, by hand, runs it before proposing one. A fork's pull request runs
+nothing, so nobody merges one directly. Keep each pull request to one focused change, and say
 in it how the change was verified.
 
 ## Layout
@@ -37,7 +36,7 @@ in it how the change was verified.
 
 ## Rules
 
-CI's rules step (Tools/check_rules.py, in the `container` job) checks the ones that must hold:
+CI's rules step (Tools/check_rules.py, in every job) checks the ones that must hold:
 `@unchecked Sendable` and `nonisolated(unsafe)`, dependencies, and in
 Sources/ Combine and CoreGraphics, the Foundation below outside an Apple
 platform's `#if`, and one type per file. A rule that matters and can be
@@ -67,7 +66,7 @@ checked goes there too.
   SwiftUIs these sources build against are not ready for 6; CI holds the
   code to the Swift 6 mode with warnings as errors (`swift test -Xswiftc
   -swift-version -Xswiftc 6 -Xswiftc -warnings-as-errors`), so run that
-  before pushing. CI's `verify`, by hand, builds the tests so
+  before pushing. Every CI job builds the tests so
   (Tools/ci/build_tests.sh) and runs them in juicebox's macOS
   (Tools/ci/hosted_tests.sh; AgentUIPackageTests, which draws windows, in
   its desktop session). No `@unchecked Sendable`, and no shared singletons
@@ -102,23 +101,18 @@ checked goes there too.
 
 ## A release's proof
 
-CI makes it, only when asked for by hand: CI's `workflow_dispatch` on main,
-`run: verify` for a look, or `run: release` with a `version`, which proposes
-the release as a draft once verify and the pins pass (pull requests and
-main's commits only check the rules, on GitHub's Linux runners: Apple's
-targets build at release verification alone). The `verify` job runs
-`Tools/ci/hosted_proof.sh` on one of GitHub's own Macs (`xcode-27`, free
-for a public repository, leaving Shireworks' macOS VMs to the agents:
-Logan, 5 Nov 2026). It runs `Tools/proof.sh` there, which builds the four
-example apps for the iPhone simulator and pictures each one's first screen,
-and writes the `proof` artifact in AttilaTheFun/reviews' format 2
-(docs/PROOF_FORMAT.md): `proof.json`, the screens, and the macOS test
-run's result from the `test` job's logs. Nothing is compared here: Reviews
-compares a proof with the previous release's, whose `proof.zip` the
-proposal attached to its draft (`Tools/ci/propose_release.sh`), and shows
-what changed. No release is made without a proof of its commit, and that
-proof is the one reviewed. To bisect a regression, prove an earlier commit
-after the fact: push a branch at it and run the workflow on that branch.
+The `release` job makes it (`.github/workflows/release.yml`, by hand, with
+a `version`), after the tests, in juicebox's macOS on Nimbus' `ci` runner:
+`Tools/ci/hosted_proof.sh` runs `Tools/proof.sh`, which builds the four
+example apps for the iOS simulator and pictures each one's first screen,
+and writes the proof in AttilaTheFun/reviews' format 2
+(docs/PROOF_FORMAT.md): `proof.json`, the screens, and the macOS tests'
+result. build_tools' `proof-diff` compares it with the previous release's.
+On main the job then makes the draft release, with `proof.zip` and
+`proof-diff.json` on it; from another branch it's a trial and drafts
+nothing. No release is made without a proof of its commit, and that proof
+is the one reviewed. To bisect a regression, prove an earlier commit after
+the fact: push a branch at it and run the workflow on that branch.
 Nothing is filed by hand and no pictures are kept in the repository.
 
 `Tools/proof.sh` makes the same pictures on your own Mac, to look at before
@@ -132,8 +126,8 @@ an app bundle built against the current SDK). Releases are tagged
 `vMAJOR.MINOR.PATCH` (v0.36.1). Consumers pin this repo by version in their
 `Package.swift` and `Package.resolved` (rules_swift_package_manager); a
 branch in development may pin a revision, a release may not — nor may this
-repo's own release pin anything but released versions (CI's `pins` job
-in a release's run, `Tools/released_pins.sh`). SwiftPM will not resolve a package pinned
+repo's own release pin anything but released versions (the
+`release` job's first step, `Tools/released_pins.sh`). SwiftPM will not resolve a package pinned
 by version whose own dependencies are pinned by revision.
 
 ## The repository's icon
