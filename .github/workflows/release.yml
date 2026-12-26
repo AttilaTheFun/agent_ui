@@ -1,0 +1,113 @@
+# AgentUI's release job, by hand: the tests in juicebox's macOS, then the proof (the demo apps' first screens on its iOS
+# simulators and the tests' counts: Tools/ci/hosted_proof.sh), compared with the release before's; then, on main alone, a
+# draft release with both, which the owner publishes in Shireworks. From another branch it's a trial: everything but the
+# draft (at an earlier commit, it bisects a regression). Publishing starts no job.
+# One pre-merge, one post-merge and one release job per repository, each on Nimbus' one CI image (`[self-hosted, ci]`:
+# Linux, and macOS in juicebox); none on GitHub's runners.
+# It signs nothing and fetches no secret: the draft is made with the job's own token.
+name: release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "The version to propose (N.N.N)"
+        required: true
+# One at a time, none cancelled.
+concurrency:
+  group: release
+  cancel-in-progress: false
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  # proof-diff and release, by tag (AttilaTheFun/build_tools), and the tag's commit, checked after the clone.
+  BUILD_TOOLS_VERSION: v0.15.0
+  BUILD_TOOLS_COMMIT: e0725657c5313c3da7d64e132813a38253252660
+jobs:
+  release:
+    runs-on: [self-hosted, ci]
+    timeout-minutes: 90
+    permissions:
+      # The draft and its assets.
+      contents: write
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      # Its tags too, for the notes. No token kept in .git, which the tests and macOS see.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with: { fetch-depth: 0, persist-credentials: false }
+      - name: The version, and every dependency released
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::the version is N.N.N"; exit 1; }
+          # The rest is for a proposal: a trial, from another branch, drafts nothing.
+          [ "$GITHUB_REF" = refs/heads/main ] || exit 0
+          newest="$(git tag --list 'v[0-9]*' --sort=-v:refname | sed -n 1p)"
+          [ "$newest" != "v$VERSION" ] && [ "$(printf '%s\n' "$newest" "v$VERSION" | sort -V | tail -1)" = "v$VERSION" ] \
+            || { echo "::error::v$VERSION is not newer than $newest"; exit 1; }
+          Tools/released_pins.sh
+      # The rules of AGENTS.md that must hold.
+      - name: Rules
+        run: python3 Tools/check_rules.py
+      # juicebox-ci's own limits are for a juicebox that hangs (juicebox#175): several times what each step takes.
+      # Bazel's caches are under /var/cache (Nimbus' .bazelrc): made here for an image whose macOS lacks it.
+      - name: macOS (juicebox)
+        run: |
+          juicebox-ci up
+          juicebox-ci run --root --timeout 60 -- /bin/sh -c 'mkdir -p /private/var/cache && chown 501:20 /private/var/cache'
+      - name: The tests, built
+        run: juicebox-ci run --timeout 480 -- Tools/ci/build_tests.sh .ci/bundles
+      - name: The tests
+        run: juicebox-ci run --timeout 240 -- Tools/ci/hosted_tests.sh .ci/bundles --logs .ci/test-logs
+      - name: The demo apps, built and pictured, and the proof
+        run: juicebox-ci run --timeout 1080 -- Tools/ci/hosted_proof.sh --proof .ci/proof --tests .ci/test-logs --version "$VERSION"
+      - if: always()
+        run: juicebox-ci down || true
+      # Of a failed run alone: the frames a failing test drew are pictures, which the log can't show.
+      - if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: test-logs
+          path: .ci/test-logs
+          if-no-files-found: ignore
+          retention-days: 1
+      # A broken screen is what the proof is for: the pictures of a run that failed.
+      - if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: proof
+          path: .ci/proof
+          if-no-files-found: ignore
+          retention-days: 1
+      - name: The shared tools
+        run: |
+          tools="$RUNNER_TEMP/build_tools"
+          git clone --quiet --depth 1 --branch "$BUILD_TOOLS_VERSION" https://github.com/AttilaTheFun/build_tools.git "$tools"
+          [ "$(git -C "$tools" rev-parse HEAD)" = "$BUILD_TOOLS_COMMIT" ] || { echo "::error::build_tools $BUILD_TOOLS_VERSION isn't $BUILD_TOOLS_COMMIT"; exit 1; }
+          for product in proof-diff release; do swift build -c release --package-path "$tools" --product "$product"; done
+          swift build -c release --package-path "$tools" --show-bin-path >> "$GITHUB_PATH"
+      - name: The proof's comparison
+        env:
+          # proof-diff reads the release before's proof.zip.
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/files"
+          python3 -I -c 'import shutil, sys; shutil.make_archive(sys.argv[1], "zip", sys.argv[2])' "$RUNNER_TEMP/files/proof" .ci/proof
+          proof-diff make "$RUNNER_TEMP/files/proof.zip" --out "$RUNNER_TEMP/files/proof-diff.json"
+      # The notes: each commit's title since the release before, for someone to edit, then where it was proposed from.
+      - name: The notes
+        run: |
+          before="$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)"
+          git log --no-merges --format='- %s' ${before:+"$before..HEAD"} > "$RUNNER_TEMP/notes.md"
+          printf '\nProposed from %s by run %s. Its proof (proof.zip) is the demo apps on an iPhone and an iPad and its tests on macOS, compared with the release before (proof-diff.json).\n' \
+            "$GITHUB_SHA" "$GITHUB_RUN_ID" >> "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+      # A release is only ever of main.
+      - name: The draft
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          release draft "$VERSION" --kind release --notes "$RUNNER_TEMP/notes.md" --app AgentUI --commit "$GITHUB_SHA"
+          release attach "v$VERSION" "$RUNNER_TEMP/files"
