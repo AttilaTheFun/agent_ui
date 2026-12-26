@@ -1,11 +1,12 @@
 import SwiftUI
 
 extension View {
-    /// Drawn `height` points higher, in place in the layout. Not on the
-    /// other SwiftUIs, which lack `visualEffect`: there nothing is drawn
-    /// raised (`drawsRaised`).
+    /// Drawn `height` points higher, in place in the layout, for a phone's
+    /// keyboard. Not on a Mac, whose list clips each row to its own frame:
+    /// a row drawn above it loses its top line. Nor on the other SwiftUIs,
+    /// which lack `visualEffect` (`drawsRaised`).
     func drawnRaised(by height: CGFloat) -> some View {
-        #if canImport(UIKit) || canImport(AppKit)
+        #if canImport(UIKit)
         visualEffect { content, _ in content.offset(y: -height) }
         #else
         self
@@ -14,7 +15,7 @@ extension View {
 }
 
 /// Whether `drawnRaised(by:)` draws anything raised.
-#if canImport(UIKit) || canImport(AppKit)
+#if canImport(UIKit)
 let drawsRaised = true
 #else
 let drawsRaised = false
