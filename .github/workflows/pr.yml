@@ -1,0 +1,49 @@
+# AgentUI's pre-merge job, the required check: the rules (Tools/check_rules.py), then the tests
+# built and run in juicebox's macOS (Tools/ci/build_tests.sh, hosted_tests.sh). Every target imports SwiftUI, so nothing
+# of the package builds on stock Linux.
+# One pre-merge, one post-merge and one release job per repository, each on Nimbus' one CI image (`[self-hosted, ci]`:
+# Linux, and macOS in juicebox); none on GitHub's runners.
+# A fork's pull request runs nothing: it reaches no Nimbus runner. Its skipped check counts as passed, so nobody merges a
+# fork's pull request directly: a maintainer reads it and pushes it to a branch here, which runs `pr`.
+name: pr
+on:
+  pull_request:
+concurrency:
+  group: pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  pr:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, ci]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with: { persist-credentials: false }
+      # The rules of AGENTS.md that must hold.
+      - name: Rules
+        run: python3 Tools/check_rules.py
+      # juicebox-ci's own limits are for a juicebox that hangs (juicebox#175): several times what each step takes.
+      # Bazel's caches are under /var/cache (Nimbus' .bazelrc): made here for an image whose macOS lacks it.
+      - name: macOS (juicebox)
+        run: |
+          juicebox-ci up
+          juicebox-ci run --root --timeout 60 -- /bin/sh -c 'mkdir -p /private/var/cache && chown 501:20 /private/var/cache'
+      - name: The tests, built
+        run: juicebox-ci run --timeout 480 -- Tools/ci/build_tests.sh .ci/bundles
+      - name: The tests
+        run: juicebox-ci run --timeout 240 -- Tools/ci/hosted_tests.sh .ci/bundles --logs .ci/test-logs
+      - if: always()
+        run: juicebox-ci down || true
+      # Of a failed run alone: the frames a failing test drew are pictures, which the log can't show.
+      - if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: test-logs
+          path: .ci/test-logs
+          if-no-files-found: ignore
+          retention-days: 1

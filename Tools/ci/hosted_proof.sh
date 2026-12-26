@@ -1,16 +1,12 @@
 #!/bin/bash
-# AgentUI's proof, on one of GitHub's own Macs (`xcode-27`: Xcode 27.2 and
-# its iOS simulators), which a public repository has for free, leaving OS
-# Server's macOS VMs to the agents (Logan, 5 Nov 2026): the four demo apps
-# built and pictured by Tools/proof.sh, in AttilaTheFun/reviews' proof format
-# 2 (docs/PROOF_FORMAT.md). Nothing is compared here: Reviews compares a
-# release's proof with the prior release's, item by item, by id (Logan, 8 Nov
-# 2026).
+# AgentUI's proof, in the release job's juicebox (Xcode 27.2 and its iOS
+# simulators): the four demo apps built and pictured by Tools/proof.sh, in
+# AttilaTheFun/reviews' proof format 2 (docs/PROOF_FORMAT.md). Nothing is
+# compared here: the job's next step does that (build_tools' proof-diff).
 #
 #   Tools/ci/hosted_proof.sh --proof <dir> [--tests <test logs>] [--version <version>]
 #
-# The proof, in <dir>, kept flat as the run's `proof` artifact (GitHub zips
-# it, so its download is proof.zip as a release keeps it):
+# The proof, in <dir>, as the release's proof.zip has it:
 #   proof.json                 format 2: each demo app's first screen an item,
 #                              ios/phone/<demo> (agent-example, tabbed-example)
 #                              or ios/pad/<demo> (split-example, stack-example,
