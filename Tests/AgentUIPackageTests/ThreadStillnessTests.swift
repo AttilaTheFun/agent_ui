@@ -48,6 +48,22 @@ final class ThreadStillnessTests: XCTestCase {
         var draftHeight: CGFloat { draft.frame.height }
     }
 
+    /// The longest a busy Mac is waited for, and how long the thread stands
+    /// still before its motion is over, in seconds.
+    private static let patience = 10.0, still = 0.4
+
+    /// Runs the window until `done`, or the patience ends.
+    private func wait(until done: () -> Bool) {
+        let limit = Date().addingTimeInterval(Self.patience)
+        while !done(), Date() < limit { spin(0.05) }
+    }
+
+    /// Whether two frames have the same thread, above `under` points.
+    private func same(_ a: [UInt8], _ b: [UInt8], under: CGFloat) -> Bool {
+        let count = Int(Self.size.height - under) * Self.scale * Int(Self.size.width) * Self.scale
+        return a.withUnsafeBytes { a in b.withUnsafeBytes { b in memcmp(a.baseAddress!, b.baseAddress!, count) == 0 } }
+    }
+
     private func spin(_ seconds: Double) { RunLoop.current.run(until: Date().addingTimeInterval(seconds)) }
 
     private func textField(in view: NSView) -> NSTextField? {
@@ -71,14 +87,24 @@ final class ThreadStillnessTests: XCTestCase {
         window.contentView = NSHostingView(rootView: Harness(page: page))
         window.orderFrontRegardless()
         addTeardownBlock { @MainActor in window.close() }
-        spin(0.3)
-        let field = try XCTUnwrap(textField(in: try XCTUnwrap(window.contentView)), "no text field")
+        let content = try XCTUnwrap(window.contentView)
+        wait { textField(in: content) != nil }
+        let field = try XCTUnwrap(textField(in: content), "no text field")
         XCTAssertTrue(window.makeFirstResponder(field))
         let editor = try XCTUnwrap(field.currentEditor() as? NSTextView, "no field editor")
         editor.setSelectedRange(NSRange(location: (draft as NSString).length, length: 0))
-        // Opened and settled on its end (TranscriptView.settle).
+        let shown = Shown(window: window, page: page, draft: try XCTUnwrap(field.enclosingScrollView, "no scroll view around the draft"))
+        // Opened and settled on its end (TranscriptView.settle: 1.2 s of
+        // timers), and drawn there.
         spin(1.6)
-        return Shown(window: window, page: page, draft: try XCTUnwrap(field.enclosingScrollView, "no scroll view around the draft"))
+        var last = try frame(of: shown), since = Date()
+        let limit = Date().addingTimeInterval(Self.patience)
+        while Date().timeIntervalSince(since) < Self.still, Date() < limit {
+            spin(0.05)
+            let now = try frame(of: shown)
+            if !same(now, last, under: shown.draftHeight + Self.around) { (last, since) = (now, Date()) }
+        }
+        return shown
     }
 
     private func press(_ characters: String, _ code: UInt16, shift: Bool = false, in shown: Shown) {
@@ -153,8 +179,9 @@ final class ThreadStillnessTests: XCTestCase {
         }
     }
 
-    /// Does `act`, and watches the thread for as long as it may move.
-    private func watch(_ shown: Shown, tallest: CGFloat, _ act: () -> Void) throws -> Seen {
+    /// Does `act`, and watches the thread: for a second at least, until
+    /// what was to come of it (`done`) has, and the thread stands still.
+    private func watch(_ shown: Shown, tallest: CGFloat, until done: () -> Bool, _ act: () -> Void) throws -> Seen {
         let under = tallest + Self.around
         let still = try frame(of: shown)
         let rest = picture(still, under: under)
@@ -162,13 +189,26 @@ final class ThreadStillnessTests: XCTestCase {
         XCTAssertGreaterThan(words, rest.rows.count / 5, "the picture has no words in it")
         act()
         var frames: [[UInt8]] = []
-        let end = Date().addingTimeInterval(1)
-        while Date() < end {
+        var pictures: [ThreadPicture] = []
+        let begun = Date()
+        var moved = begun
+        while Date().timeIntervalSince(begun) < 1 || frames.count <= 10 || !done() || Date().timeIntervalSince(moved) < Self.still {
+            guard Date().timeIntervalSince(begun) < Self.patience else { break }
             spin(1.0 / 120)
-            frames.append(try frame(of: shown))
+            let now = try frame(of: shown)
+            let last = frames.last ?? still
+            let standing = same(now, last, under: under)
+            if !standing { moved = Date() }
+            // Standing still takes no more memory.
+            frames.append(standing ? last : now)
+        }
+        XCTAssertTrue(done(), "what was to come of it never did")
+        // A frame the same as the one before has its picture.
+        for (index, pixels) in frames.enumerated() {
+            pictures.append(index > 0 && same(pixels, frames[index - 1], under: under) ? pictures[index - 1] : picture(pixels, under: under))
         }
         XCTAssertGreaterThan(frames.count, 10, "too few frames to see a motion in")
-        return Seen(motion: ThreadMotion(rest: rest), frames: frames.map { picture($0, under: under) }, pixels: [still] + frames)
+        return Seen(motion: ThreadMotion(rest: rest), frames: pictures, pixels: [still] + frames)
     }
 
     private let lines = "Also I was browsing the repository, and can you get rid of the projects checked in? It should build as the others do. "
@@ -180,7 +220,7 @@ final class ThreadStillnessTests: XCTestCase {
     func testShiftReturnMovesTheThreadUpWhole() throws {
         let shown = try show(draft: lines)
         let before = shown.draftHeight
-        let seen = try watch(shown, tallest: before + 40) { press("\r", 36, shift: true, in: shown) }
+        let seen = try watch(shown, tallest: before + 40, until: { shown.draftHeight > before }) { press("\r", 36, shift: true, in: shown) }
         let grown = shown.draftHeight - before
         XCTAssertGreaterThan(grown, 8, "the box didn't grow")
         try assertScrolled(seen, up: Int((grown * CGFloat(Self.scale)).rounded()))
@@ -191,7 +231,7 @@ final class ThreadStillnessTests: XCTestCase {
     func testDeletingALineMovesTheThreadDownWhole() throws {
         let shown = try show(draft: lines + "\n")
         let before = shown.draftHeight
-        let seen = try watch(shown, tallest: before) { press("\u{7F}", 51, in: shown) }
+        let seen = try watch(shown, tallest: before, until: { shown.draftHeight < before }) { press("\u{7F}", 51, in: shown) }
         let shrunk = before - shown.draftHeight
         XCTAssertGreaterThan(shrunk, 8, "the box didn't shrink")
         try assertScrolled(seen, up: -Int((shrunk * CGFloat(Self.scale)).rounded()))
@@ -200,7 +240,7 @@ final class ThreadStillnessTests: XCTestCase {
     /// Letters that fit on the line move nothing.
     func testALetterMovesNothing() throws {
         let shown = try show(draft: "One line")
-        let seen = try watch(shown, tallest: shown.draftHeight) { press("x", 7, in: shown) }
+        let seen = try watch(shown, tallest: shown.draftHeight, until: { shown.page.draft == "One linex" }) { press("x", 7, in: shown) }
         XCTAssertEqual(shown.page.draft, "One linex")
         try assertScrolled(seen, up: 0)
     }
@@ -209,7 +249,7 @@ final class ThreadStillnessTests: XCTestCase {
     /// at the thread's end, all in one motion.
     func testSendingMovesTheThreadWhole() throws {
         let shown = try show(draft: lines)
-        let seen = try watch(shown, tallest: shown.draftHeight) { press("\r", 36, in: shown) }
+        let seen = try watch(shown, tallest: shown.draftHeight, until: { shown.page.messages.last?.id == "sent" }) { press("\r", 36, in: shown) }
         XCTAssertEqual(shown.page.messages.last?.id, "sent")
         // The rows that were there: the new one comes in under them.
         let motion = ThreadMotion(rest: seen.motion.rest.toItsEnd)
