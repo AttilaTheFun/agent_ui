@@ -53,22 +53,37 @@ final class PictureZoomTests: XCTestCase {
         }.frame(width: 400, height: 400))
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
-        try await settle()
-        XCTAssertEqual(color(window, 20, 20), "red")
-        XCTAssertEqual(color(window, 300, 200), "red")
+        try await expect("red", window, 20, 20)
+        try await expect("red", window, 300, 200)
         XCTAssertEqual(color(window, 200, 350), "black", "what is below the picture isn't drawn over")
 
         for _ in 0..<20 { wheel(window, down: 30, right: 0) }
-        try await settle()
-        XCTAssertEqual(color(window, 40, 200), "blue", "scrolled down")
+        try await expect("blue", window, 40, 200, "scrolled down")
         for _ in 0..<20 { wheel(window, down: 0, right: 40) }
-        try await settle()
-        XCTAssertEqual(color(window, 40, 200), "white", "scrolled right")
+        try await expect("white", window, 40, 200, "scrolled right")
+        try await stops(window)
         XCTAssertEqual(color(window, 380, 280), "white", "no further than the picture's corner")
         XCTAssertEqual(color(window, 200, 350), "black")
     }
 
-    private func settle() async throws { try await Task.sleep(for: .milliseconds(600)) }
+    /// Waits for a place to show a colour, as long as a busy Mac may take.
+    private func expect(_ expected: String, _ window: NSWindow, _ x: Int, _ y: Int, _ why: String = "", line: UInt = #line) async throws {
+        let limit = ContinuousClock.now + .seconds(10)
+        while color(window, x, y) != expected, ContinuousClock.now < limit { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertEqual(color(window, x, y), expected, why, line: line)
+    }
+
+    /// Waits for the picture to stand still for a third of a second.
+    private func stops(_ window: NSWindow, line: UInt = #line) async throws {
+        let limit = ContinuousClock.now + .seconds(10)
+        var last = scrollView(window.contentView)?.documentVisibleRect, since = ContinuousClock.now
+        while ContinuousClock.now - since < .milliseconds(300) {
+            guard ContinuousClock.now < limit else { return XCTFail("the picture never stops", line: line) }
+            try await Task.sleep(for: .milliseconds(50))
+            let now = scrollView(window.contentView)?.documentVisibleRect
+            if now != last { (last, since) = (now, .now) }
+        }
+    }
 
     /// A trackpad's scroll, to the scroll view under the picture.
     private func wheel(_ window: NSWindow, down: Int32, right: Int32) {

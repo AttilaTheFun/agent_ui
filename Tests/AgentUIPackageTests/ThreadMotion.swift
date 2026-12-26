@@ -56,9 +56,11 @@ struct ThreadMotion {
     /// words, nothing if it only scrolled, one way, by `up` in all.
     func faults(in frames: [ThreadPicture], up: Int, slack: Int = 1) -> [String] {
         var faults: [String] = []
-        var last = 0
+        var last = 0, before = Place(up: 0, broken: 0)
         for (index, frame) in frames.enumerated() {
-            let place = place(of: frame, reach: abs(up) + 40)
+            // One that stands still has the place of the one before.
+            let place = index > 0 && frame.rows == frames[index - 1].rows ? before : place(of: frame, reach: abs(up) + 40)
+            before = place
             if place.broken > 2 {
                 faults.append("frame \(index): \(place.broken) pixel rows aren't the thread's, moved whole (best: up \(place.up))")
                 continue
