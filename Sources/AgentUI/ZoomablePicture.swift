@@ -17,6 +17,10 @@ struct ZoomablePicture: View {
     @State private var offset: CGPoint = .zero
     /// The zoom and the place a pinch, or a drag, began at.
     @State private var began: (zoom: CGFloat, offset: CGPoint)?
+    /// Whether a pinch or a drag is under way. It is false again however one
+    /// ends: `onEnded` isn't called for one the system takes (a call comes
+    /// in), and the next would start from the old place.
+    @GestureState private var gesturing = false
 
     init(url: String, zoom: CGFloat = 1) {
         self.url = url
@@ -48,6 +52,7 @@ struct ZoomablePicture: View {
             .onTapGesture(count: 2, coordinateSpace: .local) { point in
                 show(zoom > 1 ? 1 : 2, keeping: point, from: (zoom, offset), sizes)
             }
+            .onChange(of: gesturing) { _, now in if !now { began = nil } }
             // The picture stays in its room: enlarged, it would otherwise be
             // drawn over the bar and its buttons.
             .clipped()
@@ -71,24 +76,24 @@ struct ZoomablePicture: View {
 
     private func pinch(_ sizes: PictureZoom) -> some Gesture {
         MagnifyGesture()
+            .updating($gesturing) { _, now, _ in now = true }
             .onChanged { value in
                 let start = began ?? (zoom, offset)
                 began = start
                 show(start.zoom * value.magnification, keeping: value.startLocation, from: start, sizes)
             }
-            .onEnded { _ in began = nil }
     }
 
     #if os(macOS)
     private func drag(_ sizes: PictureZoom) -> some Gesture {
         DragGesture()
+            .updating($gesturing) { _, now, _ in now = true }
             .onChanged { value in
                 let start = began ?? (zoom, offset)
                 began = start
                 position.scrollTo(point: sizes.held(CGPoint(x: start.offset.x - value.translation.width,
                                                             y: start.offset.y - value.translation.height), at: zoom))
             }
-            .onEnded { _ in began = nil }
     }
     #endif
 }
