@@ -1,8 +1,9 @@
-// A picture on its own: the whole screen, pinch to zoom, drag to move
-// what you have zoomed into, double tap to go back, and done. On Apple's
-// SwiftUI the bar also has share, which is where saving it lives on a
-// phone: it needs the picture as a file, and a share sheet, which the
-// portable SwiftUI has neither of. The gestures are the same everywhere.
+// A picture on its own: the whole screen, pinch to zoom, drag or scroll to
+// move what you have zoomed into, double tap to go back, and done. On
+// Apple's SwiftUI the picture scrolls as the system's own views do
+// (ZoomablePicture), and the bar also has share, which is where saving it
+// lives on a phone: it needs the picture as a file, and a share sheet, which
+// the portable SwiftUI has neither of.
 
 import SwiftUI
 #if canImport(AppKit) || canImport(UIKit)
@@ -14,29 +15,31 @@ public struct ImageViewer: View {
     @Environment(\.dismiss) private var dismiss
     /// No share where the host keeps the transcript in the app.
     @Environment(\.transcriptSharingAllowed) private var sharingAllowed
-    @State private var zoom: CGFloat = 1
-    @State private var pinching: CGFloat = 1
-    @State private var offset: CGSize = .zero
-    @State private var dragging: CGSize = .zero
     #if canImport(AppKit) || canImport(UIKit)
     /// The bytes, written to a file so the share sheet offers Save Image
     /// rather than a link to nowhere.
     @State private var file: URL?
+    #else
+    @State private var zoom: CGFloat = 1
+    @State private var pinching: CGFloat = 1
+    @State private var offset: CGSize = .zero
+    @State private var dragging: CGSize = .zero
+
+    private var scale: CGFloat { max(1, min(zoom * pinching, 8)) }
     #endif
 
     public init(url: String) { self.url = url }
 
-    private var scale: CGFloat { max(1, min(zoom * pinching, 8)) }
-
     public var body: some View {
         NavigationStack {
+            #if canImport(AppKit) || canImport(UIKit)
+            ZoomablePicture(url: url)
+                .background(Color.black.opacity(0.92).ignoresSafeArea())
+                .toolbar { bar }
+            #else
             GeometryReader { geo in
                 ZStack {
-                    #if canImport(AppKit) || canImport(UIKit)
-                    Color.black.opacity(0.92).ignoresSafeArea()
-                    #else
                     Color.black.opacity(0.92)
-                    #endif
                     // As large as the room, at its own proportions: given
                     // the whole frame (no longest side), the app's picture
                     // fits itself to it.
@@ -59,23 +62,10 @@ public struct ImageViewer: View {
                     offset = .zero
                 }
             }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
-                #if canImport(AppKit) || canImport(UIKit)
-                ToolbarItem(placement: .primaryAction) {
-                    if !sharingAllowed {
-                        EmptyView()
-                    } else if let file {
-                        // A file, not a string: that is what puts Save
-                        // Image in the sheet beside the apps.
-                        ShareLink(item: file) { Image(systemName: "square.and.arrow.up") }
-                            .accessibilityLabel("Share")
-                    } else {
-                        ProgressView().controlSize(.small)
-                    }
-                }
-                #endif
-            }
+            // Enlarged, it stays out from under the bar and its buttons.
+            .clipped()
+            .toolbar { bar }
+            #endif
         }
         // A sheet on the Mac takes the size of what is in it, and what is
         // in it here is a picture asking how much room there is: left to
@@ -95,6 +85,24 @@ public struct ImageViewer: View {
         #endif
     }
 
+    @ToolbarContentBuilder private var bar: some ToolbarContent {
+        ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+        #if canImport(AppKit) || canImport(UIKit)
+        ToolbarItem(placement: .primaryAction) {
+            if !sharingAllowed {
+                EmptyView()
+            } else if let file {
+                // A file, not a string: that is what puts Save
+                // Image in the sheet beside the apps.
+                ShareLink(item: file) { Image(systemName: "square.and.arrow.up") }
+                    .accessibilityLabel("Share")
+            } else {
+                ProgressView().controlSize(.small)
+            }
+        }
+        #endif
+    }
+
     #if canImport(AppKit) || canImport(UIKit)
     /// Writes the picture beside the temporary files so it can be shared
     /// as a file. Named after the reference, so opening the same picture
@@ -105,6 +113,7 @@ public struct ImageViewer: View {
     }
     #endif
 
+    #if !(canImport(AppKit) || canImport(UIKit))
     private var zoomGesture: some Gesture {
         MagnifyGesture()
             .onChanged { pinching = $0.magnification }
@@ -125,4 +134,5 @@ public struct ImageViewer: View {
                 dragging = .zero
             }
     }
+    #endif
 }
