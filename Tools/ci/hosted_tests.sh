@@ -53,7 +53,8 @@ for zip in "$bundles"/*.zip; do
     echo "::group::$name"
     started=$SECONDS
     result=0
-    xcrun xctest "$bundle" > "$work/logs/$name/test.log" 2>&1 || result=$?
+    # The frames of the tests that watch a motion, kept with the logs.
+    THREAD_FRAMES="$work/logs/$name/frames" xcrun xctest "$bundle" > "$work/logs/$name/test.log" 2>&1 || result=$?
     # A run that never started has no count: grep finds nothing, and without
     # `|| true` set -e would end the script here, before its log is shown.
     executed="$(grep -E 'Executed [0-9]+ tests?' "$work/logs/$name/test.log" | tail -1 | sed 's/^[[:space:]]*//' || true)"

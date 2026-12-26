@@ -822,11 +822,17 @@ public struct TranscriptView: View {
             stage.roomMoved = .now
             logOften("room", "room changed: \(shown.count) rows, revealed \(revealed), following \(following)")
             if following && !holdTop && !sending && !stage.userScrolling {
-                if takenBelow > 0 && drawsRaised { rise(by: takenBelow, toBottom: toBottom) } else { withAnimation(.smooth(duration: 0.35)) { toBottom() } }
+                if takenBelow > 0 && drawsRaised {
+                    rise(by: takenBelow, toBottom: toBottom)
+                } else if roomChangesAtOnce {
+                    toBottom()
+                } else {
+                    withAnimation(.smooth(duration: 0.35)) { toBottom() }
+                }
             }
             takeWhenQuiet(toBottom)
         }
-        // On a Mac the composer bar's growth reaches the list as an
+        // On a Mac the composer bar's growth may reach the list as an
         // inset its scroll geometry does not report, so the change
         // above never fired and the last rows went under the box: the
         // composer's own height is watched instead, and the thread
