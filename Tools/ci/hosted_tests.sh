@@ -53,7 +53,7 @@ for zip in "$bundles"/*.zip; do
     echo "::group::$name"
     started=$SECONDS
     result=0
-    # The frames of the tests that watch a motion, kept with the logs.
+    # Where a test that watches a motion keeps its frames when it fails.
     THREAD_FRAMES="$work/logs/$name/frames" xcrun xctest "$bundle" > "$work/logs/$name/test.log" 2>&1 || result=$?
     # A run that never started has no count: grep finds nothing, and without
     # `|| true` set -e would end the script here, before its log is shown.

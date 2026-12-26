@@ -125,8 +125,24 @@ final class ThreadStillnessTests: XCTestCase {
         })
     }
 
-    /// The frames as pictures (PGM), where THREAD_FRAMES names a folder: to
-    /// look at when a test fails.
+    /// What was seen of a motion: the picture before it, and every frame
+    /// of it, as pixels too.
+    private struct Seen {
+        let motion: ThreadMotion
+        let frames: [ThreadPicture]
+        let pixels: [[UInt8]]
+    }
+
+    /// Fails unless the thread only scrolled, by `up` pixels in all, and
+    /// then keeps the frames.
+    private func assertScrolled(_ seen: Seen, against motion: ThreadMotion? = nil, up: Int, line: UInt = #line) throws {
+        let faults = (motion ?? seen.motion).faults(in: seen.frames, up: up)
+        XCTAssertEqual(faults, [], line: line)
+        if !faults.isEmpty { try keep(seen.pixels) }
+    }
+
+    /// The frames as pictures (PGM, 2 MB each), where THREAD_FRAMES names a
+    /// folder.
     private func keep(_ frames: [[UInt8]]) throws {
         guard let folder = ProcessInfo.processInfo.environment["THREAD_FRAMES"] else { return }
         let test = URL(fileURLWithPath: folder).appendingPathComponent(name.filter { $0.isLetter })
@@ -138,7 +154,7 @@ final class ThreadStillnessTests: XCTestCase {
     }
 
     /// Does `act`, and watches the thread for as long as it may move.
-    private func watch(_ shown: Shown, tallest: CGFloat, _ act: () -> Void) throws -> (motion: ThreadMotion, frames: [ThreadPicture]) {
+    private func watch(_ shown: Shown, tallest: CGFloat, _ act: () -> Void) throws -> Seen {
         let under = tallest + Self.around
         let still = try frame(of: shown)
         let rest = picture(still, under: under)
@@ -151,9 +167,8 @@ final class ThreadStillnessTests: XCTestCase {
             spin(1.0 / 120)
             frames.append(try frame(of: shown))
         }
-        try keep([still] + frames)
         XCTAssertGreaterThan(frames.count, 10, "too few frames to see a motion in")
-        return (ThreadMotion(rest: rest), frames.map { picture($0, under: under) })
+        return Seen(motion: ThreadMotion(rest: rest), frames: frames.map { picture($0, under: under) }, pixels: [still] + frames)
     }
 
     private let lines = "Also I was browsing the repository, and can you get rid of the projects checked in? It should build as the others do. "
@@ -168,7 +183,7 @@ final class ThreadStillnessTests: XCTestCase {
         let seen = try watch(shown, tallest: before + 40) { press("\r", 36, shift: true, in: shown) }
         let grown = shown.draftHeight - before
         XCTAssertGreaterThan(grown, 8, "the box didn't grow")
-        XCTAssertEqual(seen.motion.faults(in: seen.frames, up: Int((grown * CGFloat(Self.scale)).rounded())), [])
+        try assertScrolled(seen, up: Int((grown * CGFloat(Self.scale)).rounded()))
     }
 
     /// The new line deleted again: the box shrinks, and the thread comes
@@ -179,7 +194,7 @@ final class ThreadStillnessTests: XCTestCase {
         let seen = try watch(shown, tallest: before) { press("\u{7F}", 51, in: shown) }
         let shrunk = before - shown.draftHeight
         XCTAssertGreaterThan(shrunk, 8, "the box didn't shrink")
-        XCTAssertEqual(seen.motion.faults(in: seen.frames, up: -Int((shrunk * CGFloat(Self.scale)).rounded())), [])
+        try assertScrolled(seen, up: -Int((shrunk * CGFloat(Self.scale)).rounded()))
     }
 
     /// Letters that fit on the line move nothing.
@@ -187,7 +202,7 @@ final class ThreadStillnessTests: XCTestCase {
         let shown = try show(draft: "One line")
         let seen = try watch(shown, tallest: shown.draftHeight) { press("x", 7, in: shown) }
         XCTAssertEqual(shown.page.draft, "One linex")
-        XCTAssertEqual(seen.motion.faults(in: seen.frames, up: 0), [])
+        try assertScrolled(seen, up: 0)
     }
 
     /// Return: the words leave the box, which gives up its lines, and go in
@@ -199,7 +214,7 @@ final class ThreadStillnessTests: XCTestCase {
         // The rows that were there: the new one comes in under them.
         let motion = ThreadMotion(rest: seen.motion.rest.toItsEnd)
         let last = motion.place(of: try XCTUnwrap(seen.frames.last), reach: 400)
-        XCTAssertEqual(motion.faults(in: seen.frames, up: last.up), [])
+        try assertScrolled(seen, against: motion, up: last.up)
     }
 }
 #endif
