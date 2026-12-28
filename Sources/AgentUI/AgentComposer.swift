@@ -140,7 +140,8 @@ public struct AgentComposer<Controls: View, Attachments: View>: View {
     /// real changes, each pushed into the field it has, which keeps its
     /// focus and the keyboard. (A new field would read the draft too, but
     /// takes the keyboard down.) On a Mac, where there is no keyboard to
-    /// lose, the field is renewed. Kept, nothing was sent: leave it.
+    /// lose, the field is renewed, and the new one focused. Kept, nothing
+    /// was sent: leave it.
     private func settle(cleared: Bool) {
         guard let words = handedOver else { return }
         handedOver = nil
@@ -150,7 +151,12 @@ public struct AgentComposer<Controls: View, Attachments: View>: View {
         if !AgentText.isBlank(words) { sentWords = AgentText.trimmed(words) }
         #if os(macOS)
         fieldGeneration &+= 1
-        focused.wrappedValue = true
+        // Once the new field is there: until then the focus is still the
+        // old one's, true already, and goes with it.
+        Task { @MainActor in
+            await Task.yield()
+            focused.wrappedValue = true
+        }
         #else
         Task { @MainActor in
             await Task.yield()
