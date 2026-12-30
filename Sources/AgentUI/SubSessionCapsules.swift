@@ -27,7 +27,7 @@ public struct SubSessionCapsules: View {
     private func capsule(_ item: SubSession) -> some View {
         HStack(spacing: 4) {
             if item.working {
-                ProgressView().controlSize(.mini)
+                HoldableSpinner(controlSize: .mini)
             } else {
                 Image(systemName: item.kind.symbol).font(.caption2)
             }
