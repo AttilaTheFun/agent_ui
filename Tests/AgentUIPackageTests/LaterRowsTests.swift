@@ -52,7 +52,7 @@ final class LaterRowsTests: XCTestCase {
         }
     }
 
-    private struct Shown {
+    @MainActor private struct Shown {
         let page: Page
         let window: NSWindow
         let list: NSScrollView
@@ -71,6 +71,16 @@ final class LaterRowsTests: XCTestCase {
         let limit = Date().addingTimeInterval(10)
         while !done(), Date() < limit { spin(0.02) }
         XCTAssertTrue(done(), what, line: line)
+    }
+
+    /// Scrolls to the end as a reader does, on and on: a list knows how tall
+    /// its rows are only once they are drawn, so its end moves away.
+    private func readToTheEnd(_ shown: Shown, until done: () -> Bool = { false }) {
+        for _ in 0..<40 {
+            if done() { return }
+            if abs(shown.top - shown.end) > 1 { shown.scroll(to: shown.end) }
+            spin(0.05)
+        }
     }
 
     private func table(in view: NSView) -> NSTableView? {
@@ -116,17 +126,17 @@ final class LaterRowsTests: XCTestCase {
 
     func testReadingOnBringsTheRowsBackWithoutAJump() throws {
         let shown = try readFurtherUp()
-        shown.scroll(to: shown.end)
+        readToTheEnd(shown) { shown.page.pages > 0 }
+        XCTAssertEqual(shown.page.pages, 1, "no page asked for: at \(shown.top) of \(shown.end), \(String(describing: shown.page.viewport))")
         let top = shown.top
-        wait("no page asked for") { shown.page.pages > 0 }
         for _ in 0..<60 {
             spin(0.02)
-            XCTAssertEqual(shown.top, top, accuracy: 30, "the thread went on by itself")
+            XCTAssertEqual(shown.top, top, accuracy: 1, "the thread went on by itself")
         }
         XCTAssertEqual(shown.page.pages, 1, "one page, and the next when it is read to")
         XCTAssertEqual(shown.page.held, 200..<300)
         XCTAssertNotEqual(shown.page.viewport?.followingEnd, true, "it only follows once its real end is in view")
-        shown.scroll(to: shown.end)
+        readToTheEnd(shown)
         wait("not following at the end") { shown.page.viewport?.followingEnd == true }
         XCTAssertEqual(shown.page.pages, 1)
     }
@@ -135,8 +145,8 @@ final class LaterRowsTests: XCTestCase {
     func testShortPagesFollowEachOther() throws {
         let shown = try readFurtherUp()
         shown.page.size = 2
-        shown.scroll(to: shown.end)
-        wait("one short page, and no other") { shown.page.pages >= 3 }
+        readToTheEnd(shown) { shown.page.pages > 0 }
+        wait("one short page, and no other: \(shown.page.pages), at \(shown.top) of \(shown.end)") { shown.page.pages >= 3 }
     }
 
     func testASendGoesToTheNewest() throws {
