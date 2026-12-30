@@ -36,7 +36,7 @@ struct SubSessionRows: View {
                     }
                     .lineLimit(1)
                     Spacer(minLength: AgentComposerMetrics.gap)
-                    if item.working { ProgressView().controlSize(.small) }
+                    if item.working { HoldableSpinner(controlSize: .small) }
                 }
                 .padding(.leading, AgentComposerMetrics.textInset)
                 .padding(.vertical, AgentComposerMetrics.gap)

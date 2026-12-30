@@ -21,7 +21,7 @@ struct StatusRow: View {
             // there is nothing to say; they change without animation, so
             // the row never grows, shrinks or fades as the thread moves.
             HStack(spacing: 8) {
-                ProgressView().controlSize(.small).id(shown)
+                HoldableSpinner(controlSize: .small).id(shown)
                     .opacity(line == nil ? 0 : 1)
                 if let symbol = line?.symbol, !symbol.isEmpty {
                     Image(systemName: symbol).foregroundColor(.secondary).font(.footnote)

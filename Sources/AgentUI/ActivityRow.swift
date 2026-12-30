@@ -15,7 +15,7 @@ public struct ActivityRow: View {
     public var body: some View {
         HStack(spacing: 8) {
             if running {
-                ProgressView().controlSize(.small)
+                HoldableSpinner(controlSize: .small)
             } else {
                 Image(systemName: "checkmark.circle").foregroundColor(.secondary)
             }
