@@ -18,7 +18,8 @@ final class LaterRowsTests: XCTestCase {
         var draft = ""
         var newBelow = 0
         var viewport: TranscriptViewport?
-        var pages = 0, newest = 0
+        var pages = 0
+        var newest = 0
         /// How many rows a page brings.
         var size = 50
 
