@@ -8,7 +8,7 @@ import XCTest
 /// `loadLater`), in a window on a Mac: rows go and come at its end with
 /// nothing moving above them, and a send goes to the newest.
 @MainActor
-final class LaterRowsTests: XCTestCase {
+final class ThreadLaterRowsTests: XCTestCase {
     /// An app that holds a stretch of a long conversation.
     @MainActor @Observable final class Page {
         var all: [TranscriptMessage] = (0..<300).map {

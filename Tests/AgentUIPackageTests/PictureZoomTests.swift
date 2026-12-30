@@ -70,7 +70,8 @@ final class PictureZoomTests: XCTestCase {
     private func expect(_ expected: String, _ window: NSWindow, _ x: Int, _ y: Int, _ why: String = "", line: UInt = #line) async throws {
         let limit = ContinuousClock.now + .seconds(10)
         while color(window, x, y) != expected, ContinuousClock.now < limit { try await Task.sleep(for: .milliseconds(50)) }
-        XCTAssertEqual(color(window, x, y), expected, why, line: line)
+        let at = scrollView(window.contentView)?.contentView.bounds.origin ?? .zero
+        XCTAssertEqual(color(window, x, y), expected, "\(why), scrolled by \(at.x), \(at.y)", line: line)
     }
 
     /// Waits for the picture to stand still for a third of a second.
