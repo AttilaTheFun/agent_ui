@@ -337,8 +337,10 @@ public struct TranscriptView: View {
     /// The longest the newest rows are waited for.
     static let newestWait: Duration = .seconds(10)
 
-    /// Whether the rows held stop short of the end, as of the rows shown now.
-    private func takeEnd() {
+    /// Whether the rows held stop short of the end, as of the rows shown now;
+    /// `grown`: with rows just put in after the last, so that what was in
+    /// view at the end isn't the end any more.
+    private func takeEnd(grown: Bool) {
         let short = stage.hasLater
         guard short != endsShort else { return }
         endsShort = short
@@ -348,7 +350,7 @@ public struct TranscriptView: View {
             stage.goingToEnd = false
             stage.goingEnds?.cancel()
             // The end was in view already, and nothing scrolls to say so.
-            if stage.atEnd, !following { following = true }
+            if stage.atEnd, !grown, !following { following = true }
         }
     }
 
@@ -689,7 +691,7 @@ public struct TranscriptView: View {
         .onChange(of: loadLater != nil) { _, now in
             stage.hasLater = now
             // With rows of its own on their way in, or waiting: with them.
-            if messages == shown { takeEnd() }
+            if messages == shown { takeEnd(grown: false) }
         }
         .onChange(of: newBelow) { old, now in
             if endsShort, now > old { showPill(adding: now - old) }
@@ -837,7 +839,8 @@ public struct TranscriptView: View {
         // read on from: none is new, and nothing scrolls to them.
         let readOn = (endsShort || stage.hasLater) && !stage.goingToEnd
         let arrival = Self.arrival(of: new, after: shown, following: following && !readOn, settling: stage.settling, catchUp: catchUp)
-        defer { takeEnd() }
+        let last = shown.last?.id
+        defer { takeEnd(grown: shown.last?.id != last) }
         if arrival == .below {
             // Read further up: the rows go in below, what is read
             // stays still (the list holds its top), and the pill

@@ -75,8 +75,8 @@ final class LaterRowsTests: XCTestCase {
 
     /// Scrolls to the end as a reader does, on and on: a list knows how tall
     /// its rows are only once they are drawn, so its end moves away.
-    private func readToTheEnd(_ shown: Shown, until done: () -> Bool = { false }) {
-        for _ in 0..<40 {
+    private func readToTheEnd(_ shown: Shown, seconds: Double = 2, until done: () -> Bool = { false }) {
+        for _ in 0..<Int(seconds / 0.05) {
             if done() { return }
             if abs(shown.top - shown.end) > 1 { shown.scroll(to: shown.end) }
             spin(0.05)
@@ -141,12 +141,15 @@ final class LaterRowsTests: XCTestCase {
         XCTAssertEqual(shown.page.pages, 1)
     }
 
-    /// Pages too short to fill the window: the next is asked for by itself.
-    func testShortPagesFollowEachOther() throws {
+    /// Read on and on, page after page goes in, up to the thread's end.
+    func testReadingOnGoesThroughEveryPage() throws {
         let shown = try readFurtherUp()
-        shown.page.size = 2
-        readToTheEnd(shown) { shown.page.pages > 0 }
-        wait("one short page, and no other: \(shown.page.pages), at \(shown.top) of \(shown.end)") { shown.page.pages >= 3 }
+        shown.page.size = 10
+        readToTheEnd(shown, seconds: 15) { shown.page.held.upperBound == 300 }
+        XCTAssertEqual(shown.page.held, 200..<300)
+        XCTAssertEqual(shown.page.pages, 5)
+        readToTheEnd(shown)
+        wait("not following at the end") { shown.page.viewport?.followingEnd == true && shown.page.viewport?.bottomID == "row 299" }
     }
 
     func testASendGoesToTheNewest() throws {
