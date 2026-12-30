@@ -58,19 +58,27 @@ final class PictureZoomTests: XCTestCase {
         XCTAssertEqual(color(window, 200, 350), "black", "what is below the picture isn't drawn over")
 
         for _ in 0..<20 { wheel(window, down: 30, right: 0) }
-        try await expect("blue", window, 40, 200, "scrolled down")
+        try await expect("blue", window, 40, 200, "scrolled down") { wheel(window, down: 30, right: 0) }
         for _ in 0..<20 { wheel(window, down: 0, right: 40) }
-        try await expect("white", window, 40, 200, "scrolled right")
+        try await expect("white", window, 40, 200, "scrolled right") { wheel(window, down: 0, right: 40) }
         try await stops(window)
         XCTAssertEqual(color(window, 380, 280), "white", "no further than the picture's corner")
         XCTAssertEqual(color(window, 200, 350), "black")
     }
 
-    /// Waits for a place to show a colour, as long as a busy Mac may take.
-    private func expect(_ expected: String, _ window: NSWindow, _ x: Int, _ y: Int, _ why: String = "", line: UInt = #line) async throws {
+    /// Waits for a place to show a colour, as long as a busy Mac may take,
+    /// going on with `meanwhile`: AppKit now and then (once in 30 windows)
+    /// keeps a burst of wheel events back until the next one, which a hand
+    /// on the wheel sends and a test that only waits doesn't.
+    private func expect(_ expected: String, _ window: NSWindow, _ x: Int, _ y: Int, _ why: String = "", line: UInt = #line,
+                        meanwhile: () -> Void = {}) async throws {
         let limit = ContinuousClock.now + .seconds(10)
-        while color(window, x, y) != expected, ContinuousClock.now < limit { try await Task.sleep(for: .milliseconds(50)) }
-        XCTAssertEqual(color(window, x, y), expected, why, line: line)
+        while color(window, x, y) != expected, ContinuousClock.now < limit {
+            try await Task.sleep(for: .milliseconds(50))
+            meanwhile()
+        }
+        let at = scrollView(window.contentView)?.contentView.bounds.origin ?? .zero
+        XCTAssertEqual(color(window, x, y), expected, "\(why), scrolled by \(at.x), \(at.y)", line: line)
     }
 
     /// Waits for the picture to stand still for a third of a second.

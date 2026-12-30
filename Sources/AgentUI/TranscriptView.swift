@@ -37,6 +37,12 @@ public struct TranscriptView: View {
     /// the view compares equal across its parent's passes (AgentView keeps
     /// one; the public initialiser makes one each time, as before).
     let loadEarlier: ViewAction?
+    /// Asks for the rows after the last held, and for the newest: nil while
+    /// the rows held go to the thread's end.
+    let loadLater: ViewAction?
+    let goToEnd: ViewAction?
+    /// Rows that came in past the end held, so far: for the pill.
+    let newBelow: Int
     /// A message is being sent this moment: the composer gives up its
     /// lines as the message goes into the thread, and the list keeps its
     /// top still through both, then eases to its bottom — rather than
@@ -71,7 +77,7 @@ public struct TranscriptView: View {
     /// passes.
     init(messages: [TranscriptMessage], busy: Bool, status: [ActivityItem], activity: String?, error: String?,
          emptyTitle: String, emptyBody: String, emptyFootnote: String?, earlier loadEarlier: ViewAction?,
-         sending: Bool, composerHeight: CGFloat, typing: Bool = false,
+         later loadLater: ViewAction? = nil, goToEnd: ViewAction? = nil, newBelow: Int = 0, sending: Bool, composerHeight: CGFloat, typing: Bool = false,
          viewport: ViewportReport? = nil, catchUp: Bool = false) {
         self.viewport = viewport
         self.catchUp = catchUp
@@ -89,6 +95,10 @@ public struct TranscriptView: View {
         self.emptyBody = emptyBody
         self.emptyFootnote = emptyFootnote
         self.loadEarlier = loadEarlier
+        self.loadLater = loadLater
+        self.goToEnd = goToEnd
+        self.newBelow = newBelow
+        self._endsShort = State(initialValue: loadLater != nil)
     }
 
     /// The picture and the run of tool calls open over the thread, if any.
@@ -120,6 +130,10 @@ public struct TranscriptView: View {
 
     /// The rows drawn: the app's, as of its last change.
     @State private var shown: [TranscriptMessage]
+    /// Those rows stop short of the thread's end (`loadLater`), as of the
+    /// same change: rows that wait for the reader and what follows them are
+    /// taken together.
+    @State private var endsShort: Bool
     /// The rows are drawn. Rows that come after the thread has opened (its
     /// first sync, with nothing cached) are laid out from the top and
     /// scrolled to their end a frame later, and the thread's top showed
@@ -270,10 +284,73 @@ public struct TranscriptView: View {
                 case .calls(let run): run.first?.id ?? ""
                 }
             }
-            let now = TranscriptViewport(topID: top, followingEnd: following)
+            let bottom = TranscriptBlock.blocks(shown).last { stage.onScreen.contains($0.id) }.map { block -> String in
+                switch block {
+                case .message(let message): message.id
+                case .calls(let run): run.last?.id ?? ""
+                }
+            }
+            let now = TranscriptViewport(topID: top, bottomID: bottom, followingEnd: following)
             guard now != stage.toldViewport else { return }
             stage.toldViewport = now
             viewport?(now)
+        }
+    }
+
+    /// Asks for the rows after the last held while the row that stands for
+    /// them is in view, a page at a time, as `askEarlier` does.
+    private func askLater() {
+        guard stage.laterInView, endsShort, !stage.goingToEnd, !stage.settling, let loadLater else { return }
+        let now = ContinuousClock.now
+        let since = stage.laterAsked.map { now - $0 } ?? .seconds(60)
+        guard since >= Self.earlierBreath else {
+            stage.laterLater?.cancel()
+            stage.laterLater = Task { @MainActor in
+                try? await Task.sleep(for: max(Self.earlierBreath - since, .milliseconds(150)))
+                guard !Task.isCancelled else { return }
+                askLater()
+            }
+            return
+        }
+        stage.laterAsked = now
+        loadLater.run()
+    }
+
+    /// The thread's end, which isn't held: the app is asked for the newest
+    /// rows, and the thread follows them once they are in.
+    private func goToNewest() {
+        guard let goToEnd else { return }
+        following = true
+        stage.goingToEnd = true
+        stage.goingEnds?.cancel()
+        stage.goingEnds = Task { @MainActor in
+            // Never came: read on from where it is.
+            try? await Task.sleep(for: Self.newestWait)
+            guard !Task.isCancelled else { return }
+            stage.goingToEnd = false
+            if endsShort { following = false }
+            askLater()
+        }
+        goToEnd.run()
+    }
+
+    /// The longest the newest rows are waited for.
+    static let newestWait: Duration = .seconds(10)
+
+    /// Whether the rows held stop short of the end, as of the rows shown now;
+    /// `grown`: with rows just put in after the last, so that what was in
+    /// view at the end isn't the end any more.
+    private func takeEnd(grown: Bool) {
+        let short = stage.hasLater
+        guard short != endsShort else { return }
+        endsShort = short
+        if short {
+            if following, !stage.goingToEnd { following = false }
+        } else {
+            stage.goingToEnd = false
+            stage.goingEnds?.cancel()
+            // The end was in view already, and nothing scrolls to say so.
+            if stage.atEnd, !grown, !following { following = true }
         }
     }
 
@@ -315,10 +392,11 @@ public struct TranscriptView: View {
     /// The least time between two pages of earlier rows.
     static let earlierBreath: Duration = .milliseconds(600)
 
-    /// Whether `new` is `old` with rows put in before its first.
+    /// Whether `new` is `old` with rows put in before its first, and maybe
+    /// some let go of at its end.
     static func prepends(_ new: [TranscriptMessage], to old: [TranscriptMessage]) -> Bool {
-        guard let first = old.first, let last = old.last, new.last?.id == last.id, new.first?.id != first.id else { return false }
-        return new.contains { $0.id == first.id }
+        guard let first = old.first, let last = new.last, new.first?.id != first.id else { return false }
+        return new.contains { $0.id == first.id } && old.contains { $0.id == last.id }
     }
 
     /// The first of `old`'s rows that is still a row of its own in `new`:
@@ -329,10 +407,11 @@ public struct TranscriptView: View {
         return TranscriptBlock.blocks(Array(old.prefix(8))).map(\.id).first { rows.contains($0) }
     }
 
-    /// Whether `new` is `old` with rows taken away from its start.
+    /// Whether `new` is `old` with rows taken away from its start, and maybe
+    /// from its end.
     static func trims(_ new: [TranscriptMessage], from old: [TranscriptMessage]) -> Bool {
-        guard let first = new.first, let last = old.last, new.last?.id == last.id, old.first?.id != first.id else { return false }
-        return old.contains { $0.id == first.id }
+        guard let first = new.first, let last = new.last, old.first?.id != first.id else { return false }
+        return old.contains { $0.id == first.id } && old.contains { $0.id == last.id }
     }
 
     /// Whether `new` is `old` with rows added after its last.
@@ -446,9 +525,25 @@ public struct TranscriptView: View {
                     .onAppear { onScreen(block.id, true) }
                     .onDisappear { onScreen(block.id, false) }
                 }
-                measured(StatusRow(busy: busy, status: status, activity: activity, error: error)
-                    .transcriptCell(leading: centring.leading))
-                    .id(Self.bottom)
+                Group {
+                    if endsShort {
+                        // The rows after these: in view, it asks for them.
+                        // What the turn is doing stands under its last row,
+                        // which isn't here.
+                        ProgressView().controlSize(.small)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: Self.earlierRowHeight)
+                            .onAppear {
+                                stage.laterInView = true
+                                askLater()
+                            }
+                            .onDisappear { stage.laterInView = false }
+                    } else {
+                        measured(StatusRow(busy: busy, status: status, activity: activity, error: error)
+                            .transcriptCell(leading: centring.leading))
+                    }
+                }
+                .id(Self.bottom)
             }
             // The rows, not the list: a list drawn raised lost its insets
             // under the bars (`rise`).
@@ -500,10 +595,11 @@ public struct TranscriptView: View {
             let seen = geometry.contentOffset.y + geometry.containerSize.height - geometry.contentInsets.bottom
             return EndState(offset: geometry.contentOffset.y, atEnd: geometry.contentSize.height - seen <= Self.endSlack)
         } action: { old, new in
-            if new.atEnd {
+            stage.atEnd = new.atEnd
+            if new.atEnd, !endsShort {
                 if !following { following = true }
                 hidePill()
-            } else if following, stage.userScrolling ? new.offset < old.offset : (new.offset < old.offset - 1 && !stage.settling && !holdTop) {
+            } else if following, !stage.goingToEnd, stage.userScrolling ? new.offset < old.offset : (new.offset < old.offset - 1 && !stage.settling && !holdTop) {
                 // Gone up — by the user, not by the list laying out what
                 // the thread is settling on or bringing in (rows measured,
                 // or taken off the top as a catch-up replaces them). The
@@ -517,7 +613,7 @@ public struct TranscriptView: View {
         .overlay(alignment: .bottom) {
             if unseen > 0 {
                 NewRowsPill(count: unseen) {
-                    withAnimation(.smooth(duration: 0.35)) { toBottom() }
+                    if endsShort { goToNewest() } else { withAnimation(.smooth(duration: 0.35)) { toBottom() } }
                     hidePill()
                 }
                 .padding(.bottom, 10)
@@ -538,6 +634,10 @@ public struct TranscriptView: View {
                 took(rows, catchUp: stage.takeWaitingCatchUp(), toBottom: toBottom)
             }
             // What the user sends, they go down to, wherever they were.
+            if endsShort {
+                hidePill()
+                return goToNewest()
+            }
             if !following { following = true }
             hidePill()
             // Whether or not a row goes in (a message that waits for
@@ -550,6 +650,7 @@ public struct TranscriptView: View {
         }
         .onAppear {
             TranscriptLog.info("appear: \(shown.count) rows, revealed \(revealed)")
+            stage.hasLater = loadLater != nil
             toBottom()
             if !shown.isEmpty { settle(toBottom, why: "onAppear") }
         }
@@ -573,6 +674,7 @@ public struct TranscriptView: View {
         // Earlier rows learned of while their row is already in view.
         .onChange(of: loadEarlier != nil) { _, _ in askEarlier() }
         .onChange(of: shown.first?.id) { _, _ in askEarlier() }
+        .onChange(of: shown.last?.id) { _, _ in askLater() }
     }
 
         // The rows drawn are this view's copy of the app's, changed as
@@ -585,7 +687,17 @@ public struct TranscriptView: View {
         // replaced whole, earlier ones loaded) is not animated.
     private func arrivals(_ content: some View, toBottom: @escaping () -> Void) -> some View {
         content
+        // Before the rows, which may be taken with it.
+        .onChange(of: loadLater != nil) { _, now in
+            stage.hasLater = now
+            // With rows of its own on their way in, or waiting: with them.
+            if messages == shown { takeEnd(grown: false) }
+        }
+        .onChange(of: newBelow) { old, now in
+            if endsShort, now > old { showPill(adding: now - old) }
+        }
         .onChange(of: messages) { _, new in
+            stage.hasLater = loadLater != nil
             logOften("messages", "messages changed: \(new.count) rows, last \(new.last?.id ?? "none"), moved "
                      + "\(new.last?.id != shown.last?.id), following \(following), settling \(stage.settling), "
                      + "revealed \(revealed), user busy \(userBusy) (\(busyParts))")
@@ -723,12 +835,17 @@ public struct TranscriptView: View {
     static let arrivalWait: Duration = .milliseconds(120)
 
     private func took(_ new: [TranscriptMessage], catchUp: Bool, toBottom: @escaping () -> Void) {
-        let arrival = Self.arrival(of: new, after: shown, following: following, settling: stage.settling, catchUp: catchUp)
+        // Rows of a thread that stopped short of its end, or still does, are
+        // read on from: none is new, and nothing scrolls to them.
+        let readOn = (endsShort || stage.hasLater) && !stage.goingToEnd
+        let arrival = Self.arrival(of: new, after: shown, following: following && !readOn, settling: stage.settling, catchUp: catchUp)
+        let last = shown.last?.id
+        defer { takeEnd(grown: shown.last?.id != last) }
         if arrival == .below {
             // Read further up: the rows go in below, what is read
             // stays still (the list holds its top), and the pill
             // counts them.
-            let added = Self.newRows(in: new, after: shown)
+            let added = readOn ? 0 : Self.newRows(in: new, after: shown)
             if stage.earlierInView, Self.prepends(new, to: shown), let kept = Self.firstKept(of: shown, in: new) {
                 keep(kept)
             }

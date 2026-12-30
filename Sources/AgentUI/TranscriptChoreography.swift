@@ -25,6 +25,19 @@ final class TranscriptChoreography {
     /// in view, and asked, and asked again).
     var earlierAsked: ContinuousClock.Instant?
     var earlierLater: Task<Void, Never>?
+    /// The same for the rows after the last held: their row is in view, when
+    /// they were last asked for, and the ask put off.
+    var laterInView = false
+    var laterAsked: ContinuousClock.Instant?
+    var laterLater: Task<Void, Never>?
+    /// The app's rows stop short of the thread's end, as it last said.
+    var hasLater = false
+    /// The app was asked for the newest rows: taken as the thread's end when
+    /// they come, or given up on (`goingEnds`).
+    var goingToEnd = false
+    var goingEnds: Task<Void, Never>?
+    /// The last row is in view, as the list last said.
+    var atEnd = false
     /// The user is scrolling the thread: a finger or a trackpad on it, or
     /// the list coasting after one (never the thread's own scrolls).
     var userScrolling = false

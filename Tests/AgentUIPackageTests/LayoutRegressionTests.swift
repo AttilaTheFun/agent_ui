@@ -163,6 +163,7 @@ final class EarlierRowsTests: XCTestCase {
         XCTAssertFalse(TranscriptView.prepends([row("x"), row("b")], to: old), "the first row gone is a replacement")
         XCTAssertFalse(TranscriptView.prepends(old, to: old))
         XCTAssertFalse(TranscriptView.prepends([row("x")], to: []))
+        XCTAssertTrue(TranscriptView.prepends([row("x"), row("a")], to: old), "with rows let go of at the end")
     }
 
     /// Rows let go of above what is read (the app keeps only so many): the
@@ -172,7 +173,8 @@ final class EarlierRowsTests: XCTestCase {
         let old = [row("a"), row("b"), row("c"), row("d")]
         XCTAssertTrue(TranscriptView.trims([row("c"), row("d")], from: old))
         XCTAssertFalse(TranscriptView.trims(old, from: old))
-        XCTAssertFalse(TranscriptView.trims([row("b"), row("c")], from: old), "the last row gone is no trim")
+        XCTAssertTrue(TranscriptView.trims([row("b"), row("c")], from: old), "from its end too")
+        XCTAssertFalse(TranscriptView.trims([row("a"), row("b")], from: old), "from its end alone moves nothing above what is read")
         XCTAssertFalse(TranscriptView.trims([row("x"), row("d")], from: old), "a first row it never had is a replacement")
         XCTAssertFalse(TranscriptView.trims([row("c"), row("d"), row("e")], from: old), "rows after the last too: not a trim alone")
     }
