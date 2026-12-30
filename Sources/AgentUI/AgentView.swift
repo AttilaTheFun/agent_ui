@@ -16,6 +16,10 @@ public struct AgentView<Controls: View, Attachments: View>: View {
     let emptyFootnote: String?
     /// Asks for what the thread holds before what is shown; nil when it is all here.
     let loadEarlier: (() -> Void)?
+    /// Asks for what comes after the rows shown; nil when they go to the end.
+    let loadLater: (() -> Void)?
+    let goToEnd: (() -> Void)?
+    let newBelow: Int
     @Binding var draft: String
     let placeholder: String
     let busy: Bool
@@ -52,6 +56,16 @@ public struct AgentView<Controls: View, Attachments: View>: View {
     ///     and SwiftUI then leaves the composer under it.
     ///   - branchFromHere: Branch from Here under each of the agent's
     ///     replies, told the reply's id; none when nil.
+    ///   - loadLater: asks for the rows after the last of `messages`, for an
+    ///     app that lets go of rows far below the reader (`viewport`). Given
+    ///     while there are such rows, nil once `messages` goes to the end:
+    ///     until then the thread doesn't follow its end, a row that spins
+    ///     stands where the status row does, and rows put in below aren't new. A thread opens at its end, so
+    ///     open it on rows that go there.
+    ///   - goToEnd: asks for the newest rows in place of those held, for a
+    ///     message sent, or the pill tapped, while the end isn't held.
+    ///   - newBelow: how many rows have come in at the thread's end while it
+    ///     wasn't held; more of them show the pill.
     ///   - catchUp: the rows of this change are history the app caught up
     ///     on (back from the background), not a reply: the thread jumps to
     ///     its end once, rather than easing the rows in.
@@ -60,6 +74,7 @@ public struct AgentView<Controls: View, Attachments: View>: View {
                 emptyFootnote: String? = nil, draft: Binding<String>, placeholder: String = "Message the agent…",
                 busy: Bool, sending: Bool = false, attachmentCount: Int = 0, send: @escaping () -> Void,
                 stop: @escaping () -> Void, steer: (() -> Void)? = nil, loadEarlier: (() -> Void)? = nil,
+                loadLater: (() -> Void)? = nil, goToEnd: (() -> Void)? = nil, newBelow: Int = 0,
                 suggestions: @escaping (String) -> [AgentSuggestion] = { _ in [] }, pick: @escaping (AgentSuggestion) -> Void = { _ in },
                 dictation: (any Dictation)? = nil, subSessions: [SubSession] = [],
                 openSubSession: @escaping (SubSession) -> Void = { _ in }, endSubSession: ((SubSession) -> Void)? = nil,
@@ -75,6 +90,9 @@ public struct AgentView<Controls: View, Attachments: View>: View {
         self.emptyBody = emptyBody
         self.emptyFootnote = emptyFootnote
         self.loadEarlier = loadEarlier
+        self.loadLater = loadLater
+        self.goToEnd = goToEnd
+        self.newBelow = newBelow
         self._draft = draft
         self.placeholder = placeholder
         self.busy = busy
@@ -117,6 +135,9 @@ public struct AgentView<Controls: View, Attachments: View>: View {
     /// The call for earlier rows, held across passes for the thread: given
     /// a closure, it would be evaluated again on each of this view's.
     @State private var earlier = ViewAction()
+    /// The calls for later rows and for the newest, held the same way.
+    @State private var later = ViewAction()
+    @State private var newest = ViewAction()
     /// Branch from Here, held across passes for the rows.
     @State private var branch = MessageAction()
 
@@ -138,11 +159,14 @@ public struct AgentView<Controls: View, Attachments: View>: View {
 
     public var body: some View {
         earlier.run = loadEarlier ?? {}
+        later.run = loadLater ?? {}
+        newest.run = goToEnd ?? {}
         branch.run = branchFromHere ?? { _ in }
         viewportReport.run = viewportChanged ?? { _ in }
         return TranscriptView(messages: messages, busy: busy, status: status, activity: activity, error: error,
                               emptyTitle: emptyTitle, emptyBody: emptyBody, emptyFootnote: emptyFootnote,
-                              earlier: loadEarlier == nil ? nil : earlier, sending: sendingNow, composerHeight: composerHeight,
+                              earlier: loadEarlier == nil ? nil : earlier, later: loadLater == nil ? nil : later,
+                              goToEnd: goToEnd == nil ? nil : newest, newBelow: newBelow, sending: sendingNow, composerHeight: composerHeight,
                               typing: typing,
                               viewport: viewportChanged == nil ? nil : viewportReport, catchUp: catchUp)
             .environment(\.branchFromMessage, branchFromHere == nil ? nil : branch)
