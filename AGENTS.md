@@ -9,8 +9,9 @@ what the pieces are.
 This repo is public. Every change to `main` goes through a pull request:
 `main` is protected, direct pushes are rejected, and CI's one check, `pr`
 (the rules, then the tests built and run in juicebox's macOS), must pass
-before a pull request can merge. `main` runs the same after each merge, and
-`release`, by hand, runs it before proposing one. A fork's pull request runs
+before a pull request can merge. `release`, by hand, runs
+the same before proposing one. Those are the only two jobs, each in one
+container that leases nothing, and nothing runs after a merge. A fork's pull request runs
 nothing, so nobody merges one directly. Keep each pull request to one focused change, and say
 in it how the change was verified.
 
