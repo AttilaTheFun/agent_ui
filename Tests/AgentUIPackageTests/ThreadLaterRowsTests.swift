@@ -174,42 +174,79 @@ final class ThreadLaterRowsTests: XCTestCase {
     private func probe(_ when: String) async throws {
         let earlier = TranscriptImages.render
         defer { TranscriptImages.render = earlier }
-        TranscriptImages.render = { _, _ in AnyView(Color(red: 1, green: 0, blue: 0).aspectRatio(4 / 3, contentMode: .fit)) }
-        var lines: [String] = []
-        for run in 0..<12 {
+        TranscriptImages.render = { _, _ in
+            AnyView(VStack(spacing: 0) {
+                HStack(spacing: 0) { Color(red: 1, green: 0, blue: 0); Color(red: 0, green: 1, blue: 0) }
+                HStack(spacing: 0) { Color(red: 0, green: 0, blue: 1); Color(red: 1, green: 1, blue: 1) }
+            }.aspectRatio(4 / 3, contentMode: .fit))
+        }
+        var good = 0
+        for run in 0..<30 {
             let window = NSWindow(contentRect: CGRect(x: 100, y: 100, width: 400, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
-            window.contentView = NSHostingView(rootView: ZoomablePicture(url: "picture", zoom: 2).frame(width: 400, height: 300))
+            window.contentView = NSHostingView(rootView: VStack(spacing: 0) {
+                ZoomablePicture(url: "picture", zoom: 2).frame(height: 300)
+                Color.black.frame(height: 100)
+            }.frame(width: 400, height: 400))
             window.makeKeyAndOrderFront(nil)
             defer { window.close() }
-            try await Task.sleep(for: .milliseconds(run % 2 == 0 ? 100 : 600))
-            guard let view = scroller(window.contentView) else { lines.append("\(run): no scroller"); continue }
-            var line = "\(run): \(window.isKeyWindow ? "key" : "not key") doc \(view.documentView?.frame.size ?? .zero)"
-            for (down, right) in [(Int32(30), Int32(0)), (0, 40)] {
-                var steps: [Int] = [], kind = ""
-                for _ in 0..<20 {
-                    guard let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: -down, wheel2: -right, wheel3: 0),
-                          let scroll = NSEvent(cgEvent: event) else { continue }
-                    kind = "phase \(scroll.phase.rawValue)/\(scroll.momentumPhase.rawValue) precise \(scroll.hasPreciseScrollingDeltas) by \(scroll.scrollingDeltaX),\(scroll.scrollingDeltaY)"
-                    view.scrollWheel(with: scroll)
-                    let at = view.contentView.bounds.origin
-                    steps.append(Int(down > 0 ? at.y : at.x))
-                }
-                let at0 = view.contentView.bounds.origin
-                try await Task.sleep(for: .milliseconds(150))
-                let at1 = view.contentView.bounds.origin
-                try await Task.sleep(for: .milliseconds(500))
-                let at2 = view.contentView.bounds.origin
-                line += " | \(kind) steps \(steps) then \(at0) \(at1) \(at2)"
+            let began = ContinuousClock.now
+            var line = "", fine = true
+            func look(_ expected: String, _ x: Int, _ y: Int) async throws {
+                let from = ContinuousClock.now, limit = from + .seconds(2)
+                var polls = 1
+                while color(window, x, y) != expected, ContinuousClock.now < limit { polls += 1; try await Task.sleep(for: .milliseconds(50)) }
+                let got = color(window, x, y), at = scroller(window.contentView)?.contentView.bounds.origin ?? .zero
+                if got != expected { fine = false }
+                line += " | \(expected): \(got) at \(Int(at.x)),\(Int(at.y)) polls \(polls)"
             }
-            lines.append(line)
+            func wheel(_ down: Int32, _ right: Int32) {
+                for _ in 0..<20 {
+                    if let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: -down, wheel2: -right, wheel3: 0),
+                       let scroll = NSEvent(cgEvent: event) { scroller(window.contentView)?.scrollWheel(with: scroll) }
+                }
+            }
+            try await look("red", 20, 20)
+            try await look("red", 300, 200)
+            line += " (ready after \(ContinuousClock.now - began))"
+            let view = scroller(window.contentView)
+            wheel(30, 0)
+            try await look("blue", 40, 200)
+            wheel(0, 40)
+            try await look("white", 40, 200)
+            if scroller(window.contentView) !== view { line += " ANOTHER SCROLL VIEW" }
+            if fine {
+                good += 1
+                if good > 2 { continue }
+            } else {
+                // Is it late, stale or lost? Then the same wheel again.
+                wheel(0, 40)
+                try await look("white", 40, 200)
+            }
+            XCTFail("PROBE \(when) \(run) \(fine ? "fine" : "WRONG")\(line)")
         }
-        for line in lines { XCTFail("PROBE \(when) \(line)") }
+        XCTFail("PROBE \(when) fine \(good) of 30")
     }
 
     private func scroller(_ view: NSView?) -> NSScrollView? {
         guard let view else { return nil }
         return view as? NSScrollView ?? view.subviews.lazy.compactMap { self.scroller($0) }.first
+    }
+
+    /// The colour drawn at a place, from the top left.
+    private func color(_ window: NSWindow, _ x: Int, _ y: Int) -> String {
+        guard let view = window.contentView, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return "nothing" }
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let scale = bitmap.pixelsWide / 400
+        guard let color = bitmap.colorAt(x: x * scale, y: y * scale)?.usingColorSpace(.sRGB) else { return "nothing" }
+        switch (color.redComponent > 0.6, color.greenComponent > 0.6, color.blueComponent > 0.6) {
+        case (true, true, true): return "white"
+        case (true, false, false): return "red"
+        case (false, true, false): return "green"
+        case (false, false, true): return "blue"
+        case (false, false, false): return "black"
+        default: return "\(color)"
+        }
     }
 
     private func textField(in view: NSView) -> NSTextField? {
