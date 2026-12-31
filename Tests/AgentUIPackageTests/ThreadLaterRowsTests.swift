@@ -152,6 +152,41 @@ final class ThreadLaterRowsTests: XCTestCase {
         wait("not following at the end") { shown.page.viewport?.followingEnd == true && shown.page.viewport?.bottomID == "row 299" }
     }
 
+    /// Rows let go of far above what is read: nothing on screen moves, a first
+    /// row half out of sight among them (it went to the list's top, down by
+    /// as much of it as was hidden).
+    func testLettingGoOfRowsAboveMovesNothing() throws {
+        let shown = try show()
+        let table = try XCTUnwrap(table(in: try XCTUnwrap(shown.window.contentView)))
+        shown.scroll(to: shown.end - 700)
+        wait("still following") { shown.page.viewport?.followingEnd == false }
+        spin(1.2)
+        let first = table.rows(in: table.visibleRect).location
+        shown.scroll(to: table.rect(ofRow: first + 1).minY + table.rect(ofRow: first + 1).height / 2 - shown.list.contentInsets.top)
+        spin(1.2)
+        let read = first + 3
+        let before = table.rect(ofRow: read).minY - shown.top, end = shown.end
+        shown.page.held = 240..<300
+        wait("the rows never went") { shown.end < end - 40 * 10 }
+        spin(0.6)
+        XCTAssertEqual(table.rect(ofRow: read - 40).minY - shown.top, before, accuracy: 1.5, "what is read moved")
+    }
+
+    /// Following the end with rows let go of above: the list gets shorter,
+    /// its offset goes back, and that isn't the reader going up.
+    func testLettingGoOfRowsAboveKeepsFollowing() throws {
+        let shown = try show()
+        for start in [220, 250, 280] {
+            shown.page.held = start..<300
+            for _ in 0..<75 {
+                spin(0.02)
+                XCTAssertNotEqual(shown.page.viewport?.followingEnd, false, "stopped following at \(shown.top) of \(shown.end)")
+            }
+            XCTAssertEqual(shown.top, shown.end, accuracy: 1, "not at the end with \(300 - start) rows held")
+            XCTAssertEqual(shown.page.viewport?.bottomID, "row 299")
+        }
+    }
+
     func testASendGoesToTheNewest() throws {
         let shown = try readFurtherUp()
         shown.page.draft = "Go on"

@@ -1,3 +1,5 @@
+import SwiftUI
+
 /// What the thread keeps for its own choreography that nothing draws:
 /// whether it is settling on its last row, whether the row for earlier rows
 /// is in view, the row kept at the top while a page goes in, and the tasks
@@ -18,6 +20,16 @@ final class TranscriptChoreography {
     /// it: a list at its top would otherwise stay there and show the page's
     /// first row. Let go once the page has settled.
     var keptAtTop: String?
+    /// Where in the list it is kept: where it stood, as a scroll's anchor.
+    var keptAnchor = UnitPoint.top
+    /// Whether the list has laid out the change it is kept through.
+    var keptLanded = false
+    /// Whether the reader scrolls, or has since: the thread is theirs.
+    var keptOverruled = false
+    /// Scrolls to a row at once, with no animation.
+    var scrollStill: ((String, UnitPoint) -> Void)?
+    /// The frames of the rows on screen, by their block's id, in the window.
+    var frames: [String: CGRect] = [:]
     /// When earlier rows were last asked for, and the ask put off until a
     /// page going in has settled: one page at a time, each laid out before
     /// the next is asked for, however slowly the host lays out (an

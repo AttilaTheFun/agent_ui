@@ -156,6 +156,27 @@ final class EarlierRowsTests: XCTestCase {
         TranscriptMessage(id: id, role: .assistant, text: "", activities: ["Bash: ls"])
     }
 
+    /// What is read stays where it stands as rows above it change: exactly,
+    /// where a list scrolls a row to any point; else by the row nearest an edge.
+    func testWhatIsReadIsKeptWhereItStands() throws {
+        let pane = CGRect(x: 0, y: 100, width: 400, height: 600)
+        func row(_ id: String, _ top: CGFloat, _ height: CGFloat) -> (id: String, frame: CGRect) { (id, CGRect(x: 0, y: top, width: 400, height: height)) }
+        for (top, height) in [(CGFloat(-120), CGFloat(300)), (100, 40), (124, 200), (90, 900)] {
+            let kept = try XCTUnwrap(TranscriptView.still([row("a", top, height), row("b", top + height, 50)], in: pane, exactly: true))
+            XCTAssertEqual(kept.0, "a")
+            XCTAssertEqual(pane.minY + kept.1.y * (pane.height - height), top, accuracy: 0.01)
+        }
+        let read = [row("a", -300, 420), row("b", 120, 90), row("c", 210, 485), row("d", 695, 200)]
+        let kept = try XCTUnwrap(TranscriptView.still(read, in: pane, exactly: false))
+        XCTAssertTrue(kept == ("c", .bottom), "its end is 5 points from the list's, b's top 20 from the top: \(kept)")
+        XCTAssertTrue(try XCTUnwrap(TranscriptView.still([row("a", 92, 590)], in: pane, exactly: true)) == ("a", .top), "as tall as the list")
+        // Rows measured off the screen, one with its end exactly at the list's top, are not what is read.
+        let strays = [row("far", -400, 500)] + read + [row("below", 700, 40)]
+        XCTAssertTrue(try XCTUnwrap(TranscriptView.still(strays, in: pane, exactly: false)) == ("c", .bottom))
+        XCTAssertTrue(try XCTUnwrap(TranscriptView.still(strays, in: pane, exactly: true)).0 == "a")
+        XCTAssertNil(TranscriptView.still([], in: pane, exactly: true))
+    }
+
     func testAPageInFrontIsAPrepend() {
         let old = [row("a"), row("b")]
         XCTAssertTrue(TranscriptView.prepends([row("x"), row("y")] + old, to: old))
