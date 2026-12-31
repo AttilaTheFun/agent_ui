@@ -22,6 +22,12 @@ final class TranscriptChoreography {
     var keptAtTop: String?
     /// Where in the list it is kept: where it stood, as a scroll's anchor.
     var keptAnchor = UnitPoint.top
+    /// Whether the list has laid out the change it is kept through.
+    var keptLanded = false
+    /// Whether the reader scrolls, or has since: the thread is theirs.
+    var keptOverruled = false
+    /// Scrolls to a row at once, with no animation.
+    var scrollStill: ((String, UnitPoint) -> Void)?
     /// The frames of the rows on screen, by their block's id, in the window.
     var frames: [String: CGRect] = [:]
     /// When earlier rows were last asked for, and the ask put off until a

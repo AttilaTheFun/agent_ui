@@ -354,25 +354,59 @@ public struct TranscriptView: View {
         }
     }
 
-    private func keep(_ row: String) {
-        stage.keptAtTop = row
-        stage.keptAnchor = Self.anchor(keeping: stage.frames[row], in: centring.pane)
+    private func keep(_ row: String, among new: [TranscriptMessage]) {
+        // On screen alone: a list may have measured rows off it too.
+        let rows = TranscriptBlock.blocks(new).filter { stage.onScreen.contains($0.id) }
+            .compactMap { block in stage.frames[block.id].map { (id: block.id, frame: $0) } }
+        (stage.keptAtTop, stage.keptAnchor) = Self.still(rows, in: centring.pane, exactly: Self.scrollsExactly) ?? (row, .top)
+        // Until the list has laid the rows out, not for a moment from now: a
+        // busy list may take longer than that.
+        stage.keptLanded = false
+        stage.keptOverruled = stage.userScrolling
+        endKeeping(after: 3_000_000_000)
+    }
+
+    /// Lets go of the row kept in place, `delay` nanoseconds from now. Off
+    /// the screen by then, with nobody having scrolled or gone to the end:
+    /// the list lost the scroll that kept it (seen once: the reader was left
+    /// hundreds of rows further down), and goes back to it.
+    private func endKeeping(after delay: UInt64) {
         stage.keptEnds?.cancel()
         stage.keptEnds = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 400_000_000)
-            guard !Task.isCancelled else { return }
+            try? await Task.sleep(nanoseconds: delay)
+            guard !Task.isCancelled, let kept = stage.keptAtTop else { return }
+            if !stage.keptOverruled, !following, !stage.goingToEnd, !stage.onScreen.contains(kept) {
+                TranscriptLog.info("keep: \(kept) had left the screen")
+                stage.scrollStill?(kept, stage.keptAnchor)
+            }
             stage.keptAtTop = nil
         }
     }
 
-    /// Where a scroll to a row leaves it where it is: the point of the row,
-    /// as a share of its height, that is as far down the list as that share of
-    /// the list's. The row's top to the list's where its frame isn't known, or
-    /// it's about as tall as the list, when no such point is to be had.
-    static func anchor(keeping row: CGRect?, in pane: CGRect) -> UnitPoint {
-        guard let row, pane.height > 0, abs(pane.height - row.height) > 40 else { return .top }
-        return UnitPoint(x: 0.5, y: (row.minY - pane.minY) / (pane.height - row.height))
+    /// The row on screen, and the scroll to it, that leave what is read where
+    /// it is. `exactly`: the first row, at the point of it, as a share of its
+    /// height, that is as far down the list as that share of the list's. Else
+    /// (or for a row about as tall as the list, which has no such point) the
+    /// row whose top is nearest the list's top, or its end the list's end.
+    static func still(_ rows: [(id: String, frame: CGRect)], in pane: CGRect, exactly: Bool) -> (String, UnitPoint)? {
+        let rows = rows.filter { $0.frame.maxY > pane.minY && $0.frame.minY < pane.maxY }
+        guard let first = rows.first, pane.height > 0 else { return nil }
+        if exactly, abs(pane.height - first.frame.height) > 40 {
+            return (first.id, UnitPoint(x: 0.5, y: (first.frame.minY - pane.minY) / (pane.height - first.frame.height)))
+        }
+        let edges = rows.flatMap { row in
+            [(row.id, UnitPoint.top, abs(row.frame.minY - pane.minY)), (row.id, UnitPoint.bottom, abs(row.frame.maxY - pane.maxY))]
+        }
+        return edges.min { $0.2 < $1.2 }.map { ($0.0, $0.1) }
     }
+
+    /// Whether a list scrolls a row to any point it's asked: a Mac's does; an
+    /// iPhone's takes one that isn't an edge for the middle.
+    #if os(macOS)
+    static let scrollsExactly = true
+    #else
+    static let scrollsExactly = false
+    #endif
 
     /// Asks for the rows before the first shown while the row that stands
     /// for them is in view — not while the thread is settling on its last
@@ -680,9 +714,19 @@ public struct TranscriptView: View {
             } else if let keptAtTop = stage.keptAtTop {
                 // As the list lays out the page: before the frame that
                 // would show the page's top.
+                stage.scrollStill?(keptAtTop, stage.keptAnchor)
+                // A moment more, for the rows it measures on the way.
+                if !stage.keptLanded {
+                    stage.keptLanded = true
+                    endKeeping(after: 400_000_000)
+                }
+            }
+        }
+        .onAppear {
+            stage.scrollStill = { row, anchor in
                 var still = Transaction()
                 still.disablesAnimations = true
-                withTransaction(still) { proxy.scrollTo(keptAtTop, anchor: stage.keptAnchor) }
+                withTransaction(still) { proxy.scrollTo(row, anchor: anchor) }
             }
         }
         // Earlier rows learned of while their row is already in view.
@@ -749,6 +793,7 @@ public struct TranscriptView: View {
             let user = phase == .tracking || phase == .interacting || phase == .decelerating
             guard user != stage.userScrolling else { return }
             stage.userScrolling = user
+            if user { stage.keptOverruled = true }
             if user { yieldToUser() } else { takeWhenQuiet(toBottom) }
         }
     }
@@ -861,12 +906,12 @@ public struct TranscriptView: View {
             // counts them.
             let added = readOn ? 0 : Self.newRows(in: new, after: shown)
             if stage.earlierInView, Self.prepends(new, to: shown), let kept = Self.firstKept(of: shown, in: new) {
-                keep(kept)
+                keep(kept, among: new)
             }
             // Rows let go of above what is read (the app keeps only so
             // many): what is read stays where it is.
             if Self.trims(new, from: shown), let top = topOnScreen(of: new) {
-                keep(top.id)
+                keep(top.id, among: new)
             }
             shown = new
             showPill(adding: added)
@@ -911,9 +956,13 @@ public struct TranscriptView: View {
             // in view: the row that was first stays where it was,
             // rather than the list showing the page's own first.
             if stage.earlierInView, Self.prepends(new, to: shown), let kept = Self.firstKept(of: shown, in: new) {
-                keep(kept)
+                keep(kept, among: new)
             }
+            // Rows let go of above, following the end: the list's offset goes
+            // back by their height, which isn't the reader going up.
+            let trimmed = following && !moved && Self.trims(new, from: shown)
             shown = new
+            if trimmed { settle(toBottom, why: "rows let go of above") }
             // Once the layout pass that takes the rows has been
             // applied.
             if moved {

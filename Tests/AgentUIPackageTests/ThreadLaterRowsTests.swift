@@ -172,6 +172,21 @@ final class ThreadLaterRowsTests: XCTestCase {
         XCTAssertEqual(table.rect(ofRow: read - 40).minY - shown.top, before, accuracy: 1.5, "what is read moved")
     }
 
+    /// Following the end with rows let go of above: the list gets shorter,
+    /// its offset goes back, and that isn't the reader going up.
+    func testLettingGoOfRowsAboveKeepsFollowing() throws {
+        let shown = try show()
+        for start in [220, 250, 280] {
+            shown.page.held = start..<300
+            for _ in 0..<75 {
+                spin(0.02)
+                XCTAssertNotEqual(shown.page.viewport?.followingEnd, false, "stopped following at \(shown.top) of \(shown.end)")
+            }
+            XCTAssertEqual(shown.top, shown.end, accuracy: 1, "not at the end with \(300 - start) rows held")
+            XCTAssertEqual(shown.page.viewport?.bottomID, "row 299")
+        }
+    }
+
     func testASendGoesToTheNewest() throws {
         let shown = try readFurtherUp()
         shown.page.draft = "Go on"
