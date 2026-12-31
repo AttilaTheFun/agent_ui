@@ -356,12 +356,22 @@ public struct TranscriptView: View {
 
     private func keep(_ row: String) {
         stage.keptAtTop = row
+        stage.keptAnchor = Self.anchor(keeping: stage.frames[row], in: centring.pane)
         stage.keptEnds?.cancel()
         stage.keptEnds = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 400_000_000)
             guard !Task.isCancelled else { return }
             stage.keptAtTop = nil
         }
+    }
+
+    /// Where a scroll to a row leaves it where it is: the point of the row,
+    /// as a share of its height, that is as far down the list as that share of
+    /// the list's. The row's top to the list's where its frame isn't known, or
+    /// it's about as tall as the list, when no such point is to be had.
+    static func anchor(keeping row: CGRect?, in pane: CGRect) -> UnitPoint {
+        guard let row, pane.height > 0, abs(pane.height - row.height) > 40 else { return .top }
+        return UnitPoint(x: 0.5, y: (row.minY - pane.minY) / (pane.height - row.height))
     }
 
     /// Asks for the rows before the first shown while the row that stands
@@ -523,7 +533,11 @@ public struct TranscriptView: View {
                     // Where the reader is (the viewport, and the row kept in
                     // place when rows above it go).
                     .onAppear { onScreen(block.id, true) }
-                    .onDisappear { onScreen(block.id, false) }
+                    .onDisappear {
+                        onScreen(block.id, false)
+                        stage.frames[block.id] = nil
+                    }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { stage.frames[block.id] = $0 }
                 }
                 Group {
                     if endsShort {
@@ -668,7 +682,7 @@ public struct TranscriptView: View {
                 // would show the page's top.
                 var still = Transaction()
                 still.disablesAnimations = true
-                withTransaction(still) { proxy.scrollTo(keptAtTop, anchor: .top) }
+                withTransaction(still) { proxy.scrollTo(keptAtTop, anchor: stage.keptAnchor) }
             }
         }
         // Earlier rows learned of while their row is already in view.

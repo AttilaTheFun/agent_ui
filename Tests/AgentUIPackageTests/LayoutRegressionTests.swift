@@ -156,6 +156,19 @@ final class EarlierRowsTests: XCTestCase {
         TranscriptMessage(id: id, role: .assistant, text: "", activities: ["Bash: ls"])
     }
 
+    /// The row kept in place as rows above it change stays where it stands:
+    /// the scroll's anchor puts its top back there, half out of sight or not.
+    func testARowIsKeptWhereItStands() {
+        let pane = CGRect(x: 0, y: 100, width: 400, height: 600)
+        for (top, height) in [(CGFloat(-120), CGFloat(300)), (100, 40), (124, 200), (90, 900)] {
+            let row = CGRect(x: 0, y: top, width: 400, height: height)
+            let anchor = TranscriptView.anchor(keeping: row, in: pane)
+            XCTAssertEqual(pane.minY + anchor.y * (pane.height - height), top, accuracy: 0.01)
+        }
+        XCTAssertEqual(TranscriptView.anchor(keeping: nil, in: pane), .top)
+        XCTAssertEqual(TranscriptView.anchor(keeping: CGRect(x: 0, y: 50, width: 400, height: 590), in: pane), .top, "as tall as the list")
+    }
+
     func testAPageInFrontIsAPrepend() {
         let old = [row("a"), row("b")]
         XCTAssertTrue(TranscriptView.prepends([row("x"), row("y")] + old, to: old))

@@ -152,6 +152,26 @@ final class ThreadLaterRowsTests: XCTestCase {
         wait("not following at the end") { shown.page.viewport?.followingEnd == true && shown.page.viewport?.bottomID == "row 299" }
     }
 
+    /// Rows let go of far above what is read: nothing on screen moves, a first
+    /// row half out of sight among them (it went to the list's top, down by
+    /// as much of it as was hidden).
+    func testLettingGoOfRowsAboveMovesNothing() throws {
+        let shown = try show()
+        let table = try XCTUnwrap(table(in: try XCTUnwrap(shown.window.contentView)))
+        shown.scroll(to: shown.end - 700)
+        wait("still following") { shown.page.viewport?.followingEnd == false }
+        spin(1.2)
+        let first = table.rows(in: table.visibleRect).location
+        shown.scroll(to: table.rect(ofRow: first + 1).minY + table.rect(ofRow: first + 1).height / 2 - shown.list.contentInsets.top)
+        spin(1.2)
+        let read = first + 3
+        let before = table.rect(ofRow: read).minY - shown.top, end = shown.end
+        shown.page.held = 240..<300
+        wait("the rows never went") { shown.end < end - 40 * 10 }
+        spin(0.6)
+        XCTAssertEqual(table.rect(ofRow: read - 40).minY - shown.top, before, accuracy: 1.5, "what is read moved")
+    }
+
     func testASendGoesToTheNewest() throws {
         let shown = try readFurtherUp()
         shown.page.draft = "Go on"
