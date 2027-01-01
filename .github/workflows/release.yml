@@ -62,6 +62,9 @@ jobs:
         run: juicebox-ci run --timeout 240 -- Tools/ci/hosted_tests.sh .ci/bundles --logs .ci/test-logs
       - name: The demo apps, built and pictured, and the proof
         run: juicebox-ci run --timeout 1080 -- Tools/ci/hosted_proof.sh --proof .ci/proof --tests .ci/test-logs --version "$VERSION"
+      # The thread of a conversation on an iPhone simulator, compared in every frame: nothing that is read may move.
+      - name: The thread stays where it is read
+        run: juicebox-ci run --timeout 1200 -- Tools/thread_check.sh
       - if: always()
         run: juicebox-ci down || true
       # Of a failed run alone: the frames a failing test drew are pictures, which the log can't show.
