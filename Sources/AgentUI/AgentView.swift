@@ -136,6 +136,8 @@ public struct AgentView<Controls: View, Attachments: View>: View {
     /// The calls for later rows and for the newest, held the same way.
     @State private var later = ViewAction()
     @State private var newest = ViewAction()
+    /// The thread's own passes, counted where the host may hand back one from before (ThreadPasses).
+    @State private var passes = ThreadPasses()
     /// Branch from Here, held across passes for the rows.
     @State private var branch = MessageAction()
 
@@ -165,7 +167,8 @@ public struct AgentView<Controls: View, Attachments: View>: View {
                               emptyTitle: emptyTitle, emptyBody: emptyBody, emptyFootnote: emptyFootnote,
                               earlier: loadEarlier == nil ? nil : earlier, later: loadLater == nil ? nil : later,
                               goToEnd: goToEnd == nil ? nil : newest, newBelow: newBelow, sending: sendingNow, typing: typing,
-                              viewport: viewportChanged == nil ? nil : viewportReport, catchUp: catchUp)
+                              viewport: viewportChanged == nil ? nil : viewportReport, catchUp: catchUp,
+                              passes: ThreadHost.isExact ? nil : passes)
             .environment(\.branchFromMessage, branchFromHere == nil ? nil : branch)
             .agentComposerBar {
                 AgentComposer(draft: $draft, placeholder: placeholder, busy: busy,

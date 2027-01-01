@@ -57,6 +57,11 @@ public struct TranscriptView: View {
     /// not a reply arriving: they are there at once, not eased in from
     /// below.
     let catchUp: Bool
+    /// What AgentView counts this thread's own passes with, and how many
+    /// there were as it gave it (nil on Apple's SwiftUI, and for the public
+    /// initialiser).
+    let passes: ThreadPasses?
+    let pass: Int
 
     public init(messages: [TranscriptMessage], busy: Bool = false, status: [ActivityItem] = [], activity: String? = nil,
                 error: String? = nil, emptyTitle: String = "What should we build?", emptyBody: String, emptyFootnote: String? = nil,
@@ -72,7 +77,9 @@ public struct TranscriptView: View {
     init(messages: [TranscriptMessage], busy: Bool, status: [ActivityItem], activity: String?, error: String?,
          emptyTitle: String, emptyBody: String, emptyFootnote: String?, earlier loadEarlier: ViewAction?,
          later loadLater: ViewAction? = nil, goToEnd: ViewAction? = nil, newBelow: Int = 0, sending: Bool, typing: Bool = false,
-         viewport: ViewportReport? = nil, catchUp: Bool = false) {
+         viewport: ViewportReport? = nil, catchUp: Bool = false, passes: ThreadPasses? = nil) {
+        self.passes = passes
+        pass = passes?.count ?? 0
         self.viewport = viewport
         self.catchUp = catchUp
         self.sending = sending
@@ -123,6 +130,7 @@ public struct TranscriptView: View {
     }
 
     public var body: some View {
+        passes?.passes(given: pass)
         stage.loadEarlier = loadEarlier
         stage.loadLater = loadLater
         stage.goToNewest = goToEnd
