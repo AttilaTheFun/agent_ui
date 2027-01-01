@@ -140,6 +140,7 @@ final class ThreadCheck {
         await scrollToTheTop()
         await pause(1)
         let asked = conversation.asked
+        check("the spinner is in view as the page is late", frames?.spins == true, "")
         let seen = await watch(.shown) {
             self.conversation.isLate = false
             await self.pause(3)
@@ -147,7 +148,7 @@ final class ThreadCheck {
         say("a page comes in at the very top", seen)
         check("one page for it, not page after page", conversation.held == 2900..<3000 && conversation.asked <= max(asked, 1),
               "rows from \(conversation.held.lowerBound), \(conversation.asked) asked for")
-        check("the spinner is out of view after it", fromTheTop > 300, "\(Int(fromTheTop)) points from the top")
+        check("the spinner is out of view after it", frames?.spins == false, "")
     }
 
     /// Read up to the top again and again, pages coming in on the way as they
@@ -159,8 +160,7 @@ final class ThreadCheck {
             let held = conversation.held.lowerBound
             await pause(2.5)
             let pages = (held - conversation.held.lowerBound) / Conversation.page
-            check("left alone at the top, no page after page, \(round)", pages <= 1 && fromTheTop > 300,
-                  "\(pages) pages came, \(Int(fromTheTop)) points from the top")
+            check("left alone at the top, no page after page, \(round)", pages <= 1 && frames?.spins == false, "\(pages) pages came")
         }
     }
 
@@ -199,6 +199,9 @@ final class ThreadCheck {
         guard let frames else { return FrameWatch.Seen() }
         frames.begin(part)
         await change()
+        // A busy simulator may draw one frame a second, with the keyboard on
+        // its way above all: seen until there is something to go by.
+        for _ in 0..<120 where frames.count < 2 * FrameWatch.Seen.least { await pause(0.5) }
         return frames.end()
     }
 

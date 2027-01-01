@@ -21,7 +21,9 @@ final class FrameWatch {
         /// How far they are from their place, in points, in each frame where
         /// that is more than one.
         var moved: [Int] = []
-        var isStill: Bool { frames > 20 && without == 0 && moved.isEmpty }
+        /// With fewer frames nothing was seen.
+        static let least = 20
+        var isStill: Bool { frames > Self.least && without == 0 && moved.isEmpty }
 
         var description: String {
             guard !isStill else { return "still in \(frames) frames" }
@@ -58,11 +60,24 @@ final class FrameWatch {
         return find(window)
     }
 
+    /// Something spins in the thread's pane.
+    var spins: Bool {
+        guard let scroller else { return false }
+        let pane = scroller.convert(scroller.bounds.inset(by: scroller.adjustedContentInset), to: nil)
+        func finds(_ view: UIView) -> Bool {
+            if view is UIActivityIndicatorView, view.window != nil, !view.isHidden, view.convert(view.bounds, to: nil).intersects(pane) { return true }
+            return view.subviews.contains(where: finds)
+        }
+        return finds(scroller)
+    }
+
     func begin(_ part: Part) {
         self.part = part
         frames = part == .last ? [] : [words()]
         link?.isEnabled = true
     }
+
+    var count: Int { frames.count }
 
     func end() -> Seen {
         link?.isEnabled = false

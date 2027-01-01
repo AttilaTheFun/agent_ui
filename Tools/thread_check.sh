@@ -50,9 +50,10 @@ sim="$(xcrun simctl list devices | grep -F "$name (" | grep -o '[0-9A-F-]\{36\}'
 xcrun simctl boot "$sim" 2> /dev/null || true
 xcrun simctl bootstatus "$sim" > /dev/null
 xcrun simctl install "$sim" "$app"
-# A simulator just booted may not bring up the first app it is given.
+# A simulator just booted may not bring up the first app it is given, and
+# draws slowly for minutes the first time.
 for try in 1 2 3; do
-    perl -e 'alarm 240; exec @ARGV' xcrun simctl launch --console --terminate-running-process "$sim" "$id" 2>&1 | tee "$work/log" | grep --line-buffered '^ThreadCheck' || true
+    perl -e 'alarm 500; exec @ARGV' xcrun simctl launch --console --terminate-running-process "$sim" "$id" 2>&1 | tee "$work/log" | grep --line-buffered '^ThreadCheck' || true
     ! grep -q '^ThreadCheck' "$work/log" || break
     echo "The app said nothing (try $try of 3)"
     tail -5 "$work/log"
