@@ -17,6 +17,7 @@ final class ThreadCheck {
         await opening()
         await comingBack()
         await theKeyboard()
+        await theKeyboardWhileReading()
         await lettingGoAtTheEnd()
         await lettingGoWhileReading()
         await rowsBelowWhileReading()
@@ -85,6 +86,18 @@ final class ThreadCheck {
                 say("the keyboard \(up ? "up" : "down"), \(round)", seen)
                 ended("and it ends at the composer, \(round)")
             }
+        }
+    }
+
+    /// Further up, what is read stays where it is, whatever room is left.
+    private func theKeyboardWhileReading() async {
+        await open(1900..<2000)
+        await scroll(by: -3000)
+        for up in [true, false] {
+            say("the keyboard \(up ? "up" : "down"), while reading", await watch(.shown) {
+                self.conversation.writes = up
+                await self.pause(2.5)
+            })
         }
     }
 

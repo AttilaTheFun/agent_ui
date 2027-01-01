@@ -226,6 +226,25 @@ struct SimulatedThread {
         }
     }
 
+    /// Sent to its end as it coasts, it goes on for a while as it was going.
+    mutating func coastsOnToTheEnd(frames: Int, speed: CGFloat, file: StaticString = #filePath, line: UInt = #line) {
+        moving = true
+        window.goToEnd()
+        draw()
+        if case .move(let to, _) = scroll.goToEnd(coasting: true) { offset = to }
+        for frame in 0..<frames {
+            offset += speed * pow(0.97, CGFloat(frame))
+            guard case .move(let to, _) = scroll.laidOut(layOut(), edges: edges, moving: true) else {
+                XCTFail("let go on", file: file, line: line)
+                return
+            }
+            offset = to
+        }
+        moving = false
+        scroll.rests()
+        settle(file: file, line: line)
+    }
+
     mutating func goToEnd() {
         window.goToEnd()
         draw()

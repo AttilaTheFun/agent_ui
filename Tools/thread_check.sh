@@ -1,8 +1,8 @@
 #!/bin/bash
 # Whether AgentUI's thread stays where it is being read: Examples/ThreadCheck,
 # built and run on an iPhone simulator of its own ("AgentUI thread check").
-# The pre-merge job runs it in juicebox; here, before pushing a change to
-# what moves the thread.
+# The release job runs it in juicebox; run it here before pushing a change
+# to what moves the thread.
 #
 #   Tools/thread_check.sh
 #

@@ -37,6 +37,20 @@ final class ThreadScrollTests: XCTestCase {
         XCTAssertLessThan(thread.most, 120, "a thread of any length lays out a few panes")
     }
 
+    /// The last frame of a flick, in which the scroll view also hears of other
+    /// rows: where it is then counts, or what comes next moves what is read.
+    func testWhereAFlickEndsCountsWhateverElseIsNew() {
+        let rows = (0..<20).map { ThreadLayout.Row(id: "row \($0)", top: CGFloat($0) * 100, height: 100) }
+        var layout = ThreadLayout(rows: rows, offset: 1800, pane: 200, content: 2000), scroll = ThreadScroll()
+        _ = scroll.laidOut(layout, edges: ThreadEdges(), moving: true)
+        layout.offset = 900
+        _ = scroll.laidOut(layout, edges: ThreadEdges(), moving: true)
+        (layout.offset, layout.told.content) = (870, 2400)
+        XCTAssertEqual(scroll.laidOut(layout, edges: ThreadEdges(), moving: true), .rest)
+        XCTAssertEqual(scroll.last?.offset, 870)
+        XCTAssertEqual(scroll.hold, .row("row 8", y: -70))
+    }
+
     /// Letting go of rows far above is nothing at all to the thread.
     func testLettingGoOfRowsFarAboveIsNotSeen() {
         var thread = SimulatedThread(3000, held: 1000..<3000)
@@ -220,6 +234,16 @@ final class ThreadScrollTests: XCTestCase {
                 XCTAssertLessThan(thread.most, 500, saying)
             }
         }
+    }
+
+    /// The pill as the thread coasts: a scroll view that coasts on all the
+    /// same is sent to the end again, until it rests there.
+    func testGoingToTheEndOfAThreadThatCoastsOn() {
+        var thread = SimulatedThread(1000, held: 0..<1000) { _ in 60 }
+        _ = thread.flick(4, speed: -130)
+        thread.coastsOnToTheEnd(frames: 30, speed: -40)
+        XCTAssertTrue(thread.scroll.following)
+        XCTAssertEqual(thread.below, 0, accuracy: 1)
     }
 
     /// The same with the app holding a page or two: pages come in on the way

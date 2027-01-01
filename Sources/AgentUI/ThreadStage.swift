@@ -15,6 +15,8 @@ final class ThreadStage {
     private(set) var origin = ThreadOrigin.top(0)
     /// The empty space under them, for the rows past the window.
     private(set) var spaceBelow: CGFloat = 0
+    /// Counts what is drawn, so that a layout says which drawing it is of.
+    private(set) var drawing = 0
     /// They start at the thread's first row, and stop short of its end, as
     /// far as the app holds either.
     private(set) var startsAtFirst = true
@@ -53,16 +55,23 @@ final class ThreadStage {
     @ObservationIgnored private var rows = TranscriptRows()
     @ObservationIgnored private var messages: [TranscriptMessage] = []
     @ObservationIgnored private var opened = false
-    /// The rows' places in the content, by their ids, that of the row under
-    /// them, and the content's height; the scroll view's own account of where it is.
-    @ObservationIgnored private var places: [String: (top: CGFloat, bottom: CGFloat)] = [:]
-    /// The same tops to the last digit, for `origin`.
-    @ObservationIgnored private var tops: [String: CGFloat] = [:]
-    @ObservationIgnored private var foot: (top: CGFloat, bottom: CGFloat) = (0, 0)
-    @ObservationIgnored private var height: CGFloat = 0
+    /// What the layout is worked out from, as the stack does (ThreadStack):
+    /// the rows' heights by their ids, that of the row under them, and how
+    /// tall the content is, once a drawing is laid out. Where a view says a
+    /// row is, is rounded to the pixels of wherever an animation has it just
+    /// then, so nobody is asked for that. A height is kept for good: SwiftUI
+    /// may have a row's view for a while after the row went, and one that is
+    /// back by then has nothing new to tell.
+    @ObservationIgnored private var heights: [String: CGFloat] = [:]
+    @ObservationIgnored private var footer: CGFloat = 0
+    @ObservationIgnored private var laid = Laid()
     @ObservationIgnored private var pane: CGFloat = 0
     @ObservationIgnored private var room = ThreadRoom()
     @ObservationIgnored private var layout: ThreadLayout?
+    /// The rows' tops in it, to the last digit.
+    @ObservationIgnored private var tops: [String: CGFloat] = [:]
+    /// The screen's pixels to a point.
+    @ObservationIgnored var scale: CGFloat = 1
     @ObservationIgnored private var onScreen: Set<String> = []
     /// What is raised once the scroll view is at an offset: it takes a change
     /// of its insets, and the offset that goes with it, a frame after the
@@ -172,24 +181,19 @@ final class ThreadStage {
     /// The rows in the window, as of now, `at` a place of theirs.
     private func draw(endsShort short: Bool? = nil, at place: ThreadOrigin? = nil) {
         drawn = Array(rows.blocks[window.range])
-        let kept = Set(drawn.map(\.id))
-        places = places.filter { kept.contains($0.key) }
-        origin = place ?? window.origin(after: scroll.last, resting: !touched && !moving, more: loadEarlier != nil)
+        drawing += 1
+        origin = place ?? window.origin(after: scroll.last, resting: !moving, more: loadEarlier != nil)
         if case .row(let id, _) = origin, let top = tops[id] { origin = .row(id, at: top) }
         spaceBelow = ThreadHost.isExact ? window.spaceBelow(at: origin, after: scroll.last, following: scroll.following) : 0
-        tops = tops.filter { kept.contains($0.key) }
         if startsAtFirst != window.startsAtFirst { startsAtFirst = window.startsAtFirst }
         if let short, short != endsShort { endsShort = short }
     }
 
     // MARK: Layouts
 
-    /// A row's place in the content.
-    func placed(_ id: String, _ frame: CGRect) {
-        let now = (ThreadLayout.whole(frame.minY), ThreadLayout.whole(frame.maxY))
-        tops[id] = frame.minY
-        if let was = places[id], was == now { return }
-        places[id] = now
+    /// A row's height.
+    func row(_ id: String, isTall height: CGFloat) {
+        heights[id] = ThreadLayout.pixels(height, scale: scale)
         laidOut()
     }
 
@@ -200,15 +204,20 @@ final class ThreadStage {
         tellViewport()
     }
 
-    /// The place of the row under them.
-    func ended(at frame: CGRect) {
-        foot = (ThreadLayout.whole(frame.minY), ThreadLayout.whole(frame.maxY))
+    /// That of the row under them.
+    func footer(isTall height: CGFloat) {
+        footer = ThreadLayout.pixels(height, scale: scale)
         laidOut()
     }
 
-    /// The content's height.
-    func measured(_ height: CGFloat) {
-        self.height = ThreadLayout.whole(height)
+    /// What the stack laid out last: which drawing, and how tall.
+    struct Laid: Equatable, Sendable {
+        var drawing = -1
+        var height: CGFloat = 0
+    }
+
+    func laidOut(_ now: Laid) {
+        laid = now
         laidOut()
     }
 
@@ -234,6 +243,7 @@ final class ThreadStage {
             scroll.spaced(by: by)
             layout = nil
             origin = origin.lower(by: by)
+            drawing += 1
             return
         }
         if room.offset != self.room.offset { stepped = false }
@@ -246,28 +256,43 @@ final class ThreadStage {
         laidOut()
     }
 
-    /// The rows and the content are told one by one, as a pass lays them out:
-    /// it is done when they fit together. The scroll view's own word on how
-    /// tall its content is comes a frame later, which would be seen.
+    /// The layout as it is on screen: worked out, once what it was worked out
+    /// from has all been told and the content is as it says. The scroll view's
+    /// own word on how tall that is comes a frame later, which would be seen.
     private func whole() -> ThreadLayout? {
         guard ThreadHost.isExact else {
             pane = room.pane
             return pane <= 0 ? nil : ThreadLayout(rows: [], offset: room.offset, pane: room.pane, content: room.content)
         }
-        guard pane > 0 else { return nil }
-        var laid: [ThreadLayout.Row] = []
-        laid.reserveCapacity(drawn.count)
+        guard pane > 0, laid.drawing == drawing else { return nil }
+        guard !drawn.isEmpty else { return ThreadLayout(rows: [], offset: room.offset, pane: pane, content: laid.height, told: ThreadLayout.Told(pane: room.pane, content: room.content)) }
+        var rows: [(id: String?, height: CGFloat)] = [(nil, TranscriptMetrics.edgeRowHeight)]
+        rows.reserveCapacity(drawn.count + 1)
         for block in drawn {
-            guard let place = places[block.id], laid.last.map({ abs($0.bottom - place.top) < 1 }) ?? true else { return nil }
-            laid.append(ThreadLayout.Row(id: block.id, top: place.top, height: place.bottom - place.top))
+            guard let height = heights[block.id] else { return nil }
+            rows.append((block.id, height))
         }
-        guard abs(foot.bottom + spaceBelow - height) < 1, laid.last.map({ abs($0.bottom - foot.top) < 1 }) ?? true else { return nil }
-        let start = laid.first.map { max(0, $0.top - TranscriptMetrics.edgeRowHeight) } ?? 0
-        return ThreadLayout(rows: laid, start: start, offset: room.offset, pane: pane, content: foot.bottom, told: ThreadLayout.Told(pane: room.pane, content: room.content))
+        let start = origin.start(rows)
+        var top = start, placed: [ThreadLayout.Row] = [], exact: [String: CGFloat] = [:]
+        placed.reserveCapacity(drawn.count)
+        for (id, height) in rows {
+            if let id {
+                let whole = ThreadLayout.whole(top)
+                placed.append(ThreadLayout.Row(id: id, top: whole, height: ThreadLayout.whole(top + height) - whole))
+                exact[id] = top
+            }
+            top += height
+        }
+        top += footer
+        guard abs(top + spaceBelow - laid.height) < 1 else { return nil }
+        tops = exact
+        return ThreadLayout(rows: placed, start: ThreadLayout.whole(start), offset: room.offset, pane: pane, content: ThreadLayout.whole(top), told: ThreadLayout.Told(pane: room.pane, content: room.content))
     }
 
     private func laidOut() {
+        let before = tops
         guard let now = whole(), now != layout else { return }
+        if moving, pinned(now, before) { return }
         let taken = scroll.last.map { $0.pane - now.pane } ?? 0
         layout = now
         let edges = ThreadEdges(earlier: window.startsAtFirst && loadEarlier != nil ? messages.first?.id : nil,
@@ -288,6 +313,18 @@ final class ThreadStage {
         // Put right once the thread is where it belongs, not on the way.
         if case .move = step {} else if !stopAtTop(), !catchUp() { fit() }
         tellViewport()
+    }
+
+    /// A row above the one being read grew on the way (a picture came in): it
+    /// grows into the space over it, in this same frame, for the thread can't
+    /// be sent after what is read.
+    private func pinned(_ now: ThreadLayout, _ before: [String: CGFloat]) -> Bool {
+        guard ThreadHost.isExact, let row = scroll.last?.visible.first(where: { heights[$0.id] != nil && tops[$0.id] != nil }),
+              let was = before[row.id], let top = tops[row.id], abs(top - was) > ThreadLayout.slack, top - was < now.start else { return false }
+        tops = before
+        origin = .row(row.id, at: was)
+        drawing += 1
+        return true
     }
 
     /// The reader has gone past the rows laid out, into the empty space above
@@ -315,7 +352,7 @@ final class ThreadStage {
     /// The window put right around the pane, a step now if it can't wait and
     /// the rest by and by, and the space above it.
     private func fit() {
-        let resting = !touched && !moving
+        let resting = !moving
         guard let last = scroll.last else { return }
         var next = window
         let (changed, urgent) = next.fit(last, resting: resting)
@@ -328,7 +365,7 @@ final class ThreadStage {
             fits = Task { @MainActor in
                 try? await Task.sleep(for: Self.breath)
                 fits = nil
-                guard let last = scroll.last, window.fit(last, resting: !touched && !moving).changed else { return }
+                guard let last = scroll.last, window.fit(last, resting: !moving).changed else { return }
                 draw()
             }
         } else if resting, window.hasLeft(spaceBelow) {
@@ -336,7 +373,7 @@ final class ThreadStage {
         } else if ThreadHost.isExact, !drawn.isEmpty, spacing == nil, let by = window.spaceDue(last, resting: resting, more: loadEarlier != nil) {
             if resting {
                 draw()
-            } else if moving, !touched {
+            } else if moving, !touched, !scroll.insists {
                 // No further than the content goes, as it is till then.
                 let far = min(by, last.end + spaceBelow - last.offset)
                 guard by < 0 || far > ThreadWindow.low / 2 else { return }
@@ -361,10 +398,10 @@ final class ThreadStage {
         if taken < 0 || abs((before?.offset ?? offset) - offset) >= 1 { owed = nil }
         let eases = roomChanged ? taken > 0 && !ThreadHost.roomChangesAtOnce && !touched : easing
         guard ThreadHost.isExact else {
-            go?(nil, eases && seen != 0, moving)
+            go?(nil, eases && seen != 0, moving && !scroll.insists)
             return
         }
-        go?(scroll.following ? nil : offset, false, moving)
+        go?(scroll.following ? nil : offset, false, moving && !scroll.insists)
         guard eases, abs(seen) > ThreadLayout.slack else { return }
         // Nothing is laid out much further off than a pane.
         let by = min(max(-seen, -pane), pane)
@@ -395,8 +432,6 @@ final class ThreadStage {
     /// To the thread's end, by the reader's word: a message sent, the pill.
     /// A thread that coasts stops there.
     func goToEnd() {
-        let coasted = moving
-        moving = false
         spacing = nil
         hidePill()
         if endsShort { goToNewest?.run() }
@@ -406,7 +441,11 @@ final class ThreadStage {
             draw()
         }
         following = true
-        if case .move(let offset, let seen) = scroll.goToEnd() { move(to: offset, seen: seen, taken: 0) } else if coasted { keepToEnd() }
+        if case .move(let offset, let seen) = scroll.goToEnd(coasting: moving && !touched) {
+            move(to: offset, seen: seen, taken: 0)
+        } else if moving {
+            go?(nil, false, false)
+        }
         if let held = waiting {
             waiting = nil
             take(held.messages, endsShort: loadLater != nil, catchUp: held.catchUp)
@@ -424,6 +463,7 @@ final class ThreadStage {
         }
         keepToEnd()
         if rested {
+            scroll.rests()
             spacing = nil
             fit()
         }

@@ -19,8 +19,7 @@ struct ThreadStack: Layout {
 
     private func heights(_ width: CGFloat?, _ subviews: Subviews) -> [(id: String?, height: CGFloat)] {
         subviews.map {
-            let height = $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height
-            return ($0[RowID.self], (height * scale - 0.01).rounded(.up) / scale)
+            ($0[RowID.self], ThreadLayout.pixels($0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height, scale: scale))
         }
     }
 

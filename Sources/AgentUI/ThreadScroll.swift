@@ -19,6 +19,9 @@ struct ThreadScroll: Sendable {
     /// scroll view whose content or room shrinks goes to its own new end
     /// first. The thread is sent again, and not for ever.
     private var strayed = 0
+    /// Sent to its end as it coasted, by the reader's word: a scroll view may
+    /// coast on all the same, so it is sent again until it rests there.
+    private(set) var insists = false
     private var earlier = ThreadPages()
     private var later = ThreadPages()
 
@@ -47,14 +50,15 @@ struct ThreadScroll: Sendable {
             }
         }
         // The same rows in the same room, but the scroll view has others, and
-        // what it says of the offset goes with those: no word of the reader's.
-        if let last, last.told != layout.told, last.sameRoom(as: layout) {
+        // what it says of the offset goes with those: no word of the reader's,
+        // but while the reader moves it.
+        if let last, !moving, last.told != layout.told, last.sameRoom(as: layout) {
             self.last?.told = layout.told
             return .rest
         }
         defer { last = layout }
         var moved = false
-        if let last, !strays, last.sameRoom(as: layout) || moving && keeps(from: last, to: layout) {
+        if let last, !strays, !insists, last.sameRoom(as: layout) || moving && keeps(from: last, to: layout) {
             if let held = offset(in: layout), abs(held - layout.offset) <= ThreadLayout.slack {
                 // Where it was sent, or where it was.
             } else {
@@ -98,14 +102,19 @@ struct ThreadScroll: Sendable {
 
     /// The reader takes hold of the thread.
     mutating func readerBegan() {
+        insists = false
         earlier.readerBegan()
         later.readerBegan()
     }
 
+    /// It is still.
+    mutating func rests() { insists = false }
+
     /// To the end, by the reader's word (a message sent, the pill): the step
-    /// there from where the thread is.
-    mutating func goToEnd() -> ThreadStep {
+    /// there from where the thread is, `coasting` or at rest.
+    mutating func goToEnd(coasting: Bool = false) -> ThreadStep {
         hold = .end
+        insists = coasting
         guard var layout = last, layout.below > ThreadLayout.slack else { return .rest }
         let seen = layout.offset - layout.end
         send(&layout, to: layout.end)

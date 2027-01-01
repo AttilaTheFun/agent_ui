@@ -12,9 +12,6 @@ import SwiftUI
 /// cheap since only the rows near the reader are in it (ThreadWindow).
 /// Elsewhere it is HostedThreadList.
 struct ThreadList<Rows: View>: View {
-    /// What the rows' places are measured in.
-    static var space: String { "thread" }
-
     let stage: ThreadStage
     let centring: PaneCentring
     @ViewBuilder let rows: Rows
@@ -22,10 +19,12 @@ struct ThreadList<Rows: View>: View {
     @State private var position = ScrollPosition(edge: .bottom)
 
     var body: some View {
-        ScrollView {
+        stage.scale = scale
+        return ScrollView {
             ThreadStack(origin: stage.origin, below: stage.spaceBelow, scale: scale) { rows }
-                .coordinateSpace(.named(Self.space))
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { stage.measured($0) }
+                .onGeometryChange(for: ThreadStage.Laid.self) { [drawing = stage.drawing] in
+                    ThreadStage.Laid(drawing: drawing, height: $0.size.height)
+                } action: { stage.laidOut($0) }
                 .onGeometryChange(for: CGRect.self) { $0.across } action: { centring.row = $0 }
                 .offset(y: stage.raised)
                 .offset(y: -stage.settled)
@@ -61,15 +60,15 @@ extension GeometryProxy {
 }
 
 extension View {
-    /// A row of the thread's: its place told to the stage.
+    /// A row of the thread's: how tall it is told to the stage.
     func threadRow(_ id: String, _ stage: ThreadStage, _ centring: PaneCentring) -> some View {
-        onGeometryChange(for: CGRect.self) { $0.frame(in: .named("thread")) } action: { stage.placed(id, $0) }
+        onGeometryChange(for: CGFloat.self) { $0.size.height } action: { stage.row(id, isTall: $0) }
             .layoutValue(key: ThreadStack.RowID.self, value: id)
     }
 
     /// The row under them.
     func threadEnd(_ stage: ThreadStage) -> some View {
-        onGeometryChange(for: CGRect.self) { $0.frame(in: .named("thread")) } action: { stage.ended(at: $0) }
+        onGeometryChange(for: CGFloat.self) { $0.size.height } action: { stage.footer(isTall: $0) }
     }
 }
 #endif

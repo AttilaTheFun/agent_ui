@@ -49,6 +49,9 @@ struct ThreadLayout: Equatable, Sendable {
     /// place told twice may differ in its last digits.
     static func whole(_ length: CGFloat) -> CGFloat { (length * 8).rounded() / 8 }
 
+    /// A row's height as it is laid out: whole pixels, `scale` to a point.
+    static func pixels(_ height: CGFloat, scale: CGFloat) -> CGFloat { (height * scale - 0.01).rounded(.up) / scale }
+
     /// Whether `other` is laid out as this is, wherever the thread stands.
     func sameRoom(as other: ThreadLayout) -> Bool {
         pane == other.pane && content == other.content && rows == other.rows
