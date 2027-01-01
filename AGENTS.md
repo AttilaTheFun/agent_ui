@@ -85,9 +85,18 @@ checked goes there too.
   each other short. The delays themselves are measured against recordings
   (Visor's `tools/probes/frames/send_motion.sh`); do not change one
   without measuring again.
-  The one exception is the hidden first rows' deadline
-  (`RevealDeadline`): armed by a thread's first settle and left alone by
-  the rest, so a thread that keeps settling is still drawn.
+- Where AgentUI's thread stands is decided in one place: `ThreadScroll`,
+  given one laid-out pass at a time (`ThreadLayout`). It holds the end or a
+  row (`ThreadHold`), only the reader changes which, and any other change
+  is answered by going back to what is held, in one step. Don't scroll it
+  from anywhere else, wait for it to settle, or ease its offset: what moves
+  on screen is drawn (`ThreadStage.raised`) over a thread already in place.
+  Nothing is laid out anew while a finger moves it or it coasts: a scroll
+  view loses what it is told then, or takes it a frame late.
+  `ThreadPages` says when a page is asked for, `ThreadWindow` which rows are
+  laid out. All of it is plain values: a fault in scrolling or paging gets a
+  case in `ThreadScrollTests` (or its random runs) first. `ThreadPagesTests`
+  compares the pictures on a Mac, `Tools/thread_check.sh` on an iPhone.
 - Data and navigation belong to the app. Views take value types
   (`ConversationSummary`, `MessageItem`, `TranscriptMessage`) and bindings
   or closures; they do not own selection, presentation, or a data source.
