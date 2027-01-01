@@ -8,6 +8,9 @@ public enum TranscriptMetrics {
     /// The last cell of the transcript: with the last row's own 6pt below
     /// it and the composer's 8pt above the box, 32pt between the two.
     public static let bottomGap: CGFloat = 18
+    /// The row at either end that stands for rows still to come: one height
+    /// whether it spins or not, as little as a small spinner needs.
+    static let edgeRowHeight: CGFloat = 24
     /// A thread is uncomfortable to read across a large display: the
     /// messages stop here and centre in a wider column.
     public static let maxTranscriptWidth: CGFloat = 768

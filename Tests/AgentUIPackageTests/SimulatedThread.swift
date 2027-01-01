@@ -1,0 +1,137 @@
+import SwiftUI
+import XCTest
+@testable import AgentUI
+
+/// A thread with its app and its reader, with nothing drawn: a conversation,
+/// the stretch of it the app holds, the rows of those that are laid out
+/// (ThreadWindow), and a scroll view that does as ThreadScroll says. What a
+/// real one does, a step at a time.
+struct SimulatedThread {
+    /// The conversation: every row's id and height.
+    var all: [(id: String, height: CGFloat)]
+    /// The rows of it the app holds.
+    private(set) var held: Range<Int>
+    var pane: CGFloat = 700
+    var offset: CGFloat = 0
+    /// The scroll view goes elsewhere before it goes where it is sent.
+    var strays = false
+    /// The scroll view keeps to its end by itself, as one sent there does, and
+    /// says so before the rows are told (ThreadStage).
+    var keepsEnd = false
+    private(set) var scroll = ThreadScroll()
+    private(set) var window = ThreadWindow()
+    /// The pages asked for, in order.
+    private(set) var asked: [ThreadStep] = []
+    /// The most rows ever laid out at once, and how far the thread was seen
+    /// to go by itself.
+    private(set) var most = 0
+    private(set) var seen: [CGFloat] = []
+
+    static let header = TranscriptMetrics.edgeRowHeight
+    static let footer: CGFloat = 50
+
+    init(_ count: Int, held: Range<Int>, height: (Int) -> CGFloat = { CGFloat(30 + $0 * 37 % 400) }) {
+        all = (0..<count).map { ("row \($0)", height($0)) }
+        self.held = held
+        window.take(all[held].map(\.id), following: true)
+        settle()
+    }
+
+    /// The rows laid out, from the top, as a stack does.
+    func layOut() -> ThreadLayout {
+        var top = Self.header
+        let rows = all[held][(held.lowerBound + window.range.lowerBound)..<(held.lowerBound + window.range.upperBound)].map { row in
+            defer { top += row.height }
+            return ThreadLayout.Row(id: row.id, top: top, height: row.height)
+        }
+        let content = top + Self.footer
+        return ThreadLayout(rows: rows, offset: offset, pane: pane, content: content, told: ThreadLayout.Told(pane: pane, content: content))
+    }
+
+    private var edges: ThreadEdges {
+        ThreadEdges(earlier: window.startsAtFirst && held.lowerBound > 0 ? all[held.lowerBound].id : nil,
+                    later: window.endsAtLast && held.upperBound < all.count ? all[held.upperBound - 1].id : nil,
+                    atEnd: window.endsAtLast && held.upperBound == all.count)
+    }
+
+    /// Lays out and steps until the thread rests. In place from the first
+    /// step: it is never drawn anywhere else on the way.
+    mutating func settle(file: StaticString = #filePath, line: UInt = #line) {
+        for _ in 0..<80 {
+            var layout = layOut()
+            if keepsEnd, scroll.following, let last = scroll.last, !last.sameRoom(as: layout), layout.end != offset {
+                offset = layout.end
+                // First its own word, with the rows as they were; then theirs.
+                var ahead = last
+                (ahead.offset, ahead.told) = (offset, layout.told)
+                XCTAssertEqual(scroll.laidOut(ahead, edges: edges), .rest, file: file, line: line)
+                XCTAssertTrue(scroll.following, "taken for the reader", file: file, line: line)
+                layout = layOut()
+            }
+            most = max(most, layout.rows.count)
+            switch scroll.laidOut(layout, edges: edges) {
+            case .move(let to, let by):
+                // A scroll view says where it was for a pass more, and lays
+                // out again meanwhile.
+                switch scroll.laidOut(layout, edges: edges) {
+                case .rest: break
+                case .move: XCTFail("sent twice", file: file, line: line)
+                case let ask: asked.append(ask)
+                }
+                // And one that shrank may go to its own end first.
+                if strays, abs(layout.end - to) > ThreadScroll.stray, abs(layout.end - offset) > ThreadScroll.stray {
+                    offset = layout.end
+                    guard case .move(let again, _) = scroll.laidOut(layOut(), edges: edges) else {
+                        XCTFail("taken for the reader", file: file, line: line)
+                        return
+                    }
+                    XCTAssertEqual(again, to, accuracy: 1, file: file, line: line)
+                }
+                offset = to
+                if abs(by) > ThreadLayout.slack { seen.append(by) }
+                continue
+            case .rest: break
+            case let ask: asked.append(ask)
+            }
+            guard window.fit(layout).changed else { return }
+        }
+        XCTFail("never at rest: \(scroll.hold)", file: file, line: line)
+    }
+
+    /// The app holds these rows now.
+    mutating func hold(_ range: Range<Int>, file: StaticString = #filePath, line: UInt = #line) {
+        held = range
+        window.take(all[range].map(\.id), following: scroll.following)
+        settle(file: file, line: line)
+    }
+
+    /// The reader's finger, in the steps a screen draws: as far as there are
+    /// rows to go through.
+    mutating func drag(by points: CGFloat, step: CGFloat = 120, file: StaticString = #filePath, line: UInt = #line) {
+        scroll.readerBegan()
+        var left = abs(points)
+        while left > 0 {
+            let layout = layOut()
+            let to = min(max(0, offset + (points < 0 ? -min(step, left) : min(step, left))), layout.end)
+            guard to != offset else { return }
+            offset = to
+            left -= step
+            settle(file: file, line: line)
+        }
+    }
+
+    mutating func goToEnd() {
+        window.goToEnd()
+        if case .move(let to, _) = scroll.goToEnd() { offset = to }
+        settle()
+    }
+
+    /// Where each row on screen is.
+    var places: [String: CGFloat] {
+        let layout = layOut()
+        return Dictionary(uniqueKeysWithValues: layout.visible.map { ($0.id, $0.top - layout.offset) })
+    }
+
+    /// How far the thread is from its end, of all the app holds.
+    var below: CGFloat { window.endsAtLast ? layOut().below : .infinity }
+}
