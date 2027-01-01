@@ -27,6 +27,10 @@ struct SimulatedThread {
     private(set) var moving = false
     /// How often the reader was past every row laid out.
     private(set) var overtaken = 0
+    /// How often rows that went in above had no space there, and went again.
+    private(set) var wait = 0
+    /// The heights of the rows that have been laid out.
+    private var heights: [String: CGFloat] = [:]
     /// How often its content got shorter than it was far down.
     private(set) var shortened = 0
     /// The pages asked for, in order.
@@ -68,6 +72,10 @@ struct SimulatedThread {
 
     private var more: Bool { held.lowerBound > 0 }
 
+    private mutating func known(_ layout: ThreadLayout) {
+        for row in layout.rows { heights[row.id] = row.height }
+    }
+
     private mutating func draw(at place: ThreadOrigin? = nil) {
         origin = place ?? window.origin(after: scroll.last, resting: !moving, more: more)
         spaceBelow = window.spaceBelow(at: origin, after: scroll.last, following: scroll.following)
@@ -80,7 +88,7 @@ struct SimulatedThread {
             var layout = layOut()
             // No further down than its content goes, whatever it is sent to.
             let lowest = max(0, layout.content + spaceBelow - pane)
-            if offset > lowest { shortened += 1 }
+            if offset > lowest + ThreadLayout.slack { shortened += 1 }
             if !strays, offset > lowest {
                 offset = lowest
                 layout = layOut()
@@ -107,7 +115,7 @@ struct SimulatedThread {
                 // And one whose content got shorter than it is far down goes
                 // to its own new end first.
                 let lowest = layout.end + spaceBelow
-                if strays, offset > lowest, abs(lowest - to) > ThreadScroll.stray {
+                if strays, offset > lowest + ThreadLayout.slack, abs(lowest - to) > ThreadScroll.stray {
                     offset = lowest
                     guard case .move(let again, _) = scroll.laidOut(layOut(), edges: edges) else {
                         XCTFail("taken for the reader", file: file, line: line)
@@ -121,8 +129,9 @@ struct SimulatedThread {
             case .rest: break
             case let ask: asked.append(ask)
             }
-            let fits = window.fit(layout, resting: true)
-            guard fits.changed || window.hasLeft(spaceBelow) || window.spaceDue(layout, resting: true, more: more) != nil else { return }
+            known(layout)
+            let fits = window.fit(layout, heights: heights, resting: true)
+            guard fits.changed || window.hasLeft(spaceBelow) || window.isSpaceDue(layout, more: more) else { return }
             draw()
         }
         XCTFail("never at rest: \(scroll.hold)", file: file, line: line)
@@ -177,25 +186,25 @@ struct SimulatedThread {
                 overtaken += 1
                 continue
             }
-            let fits = next.fit(layout, resting: false)
+            known(layout)
+            let fits = next.fit(layout, heights: heights, resting: false)
             // What can wait goes in every third frame.
             if fits.changed, fits.urgent || frame % 3 == 0 {
                 let before = places
                 window = next
                 draw()
+                // Taller than the space above, some go again.
+                let laid = layOut()
+                known(laid)
+                if let row = layout.visible.first, let now = laid.rows.first(where: { $0.id == row.id }), abs(now.top - row.top) > ThreadLayout.slack {
+                    XCTAssertTrue(window.keeps(row.id, at: row.top, in: laid), "no space left", file: file, line: line)
+                    draw(at: .row(row.id, at: row.top))
+                    wait += 1
+                }
                 for (id, y) in places { if let was = before[id] { XCTAssertEqual(y, was, accuracy: 0.01, "\(id) moved on the way", file: file, line: line) } }
             }
             most = max(most, window.range.count)
             if late == 0 { XCTAssertGreaterThanOrEqual(offset, layOut().start, "the empty space is seen", file: file, line: line) }
-            // A finger holds the thread; after it, the space above is put
-            // right as it coasts, rows and offset in one frame.
-            if frame % frames >= 6, let last = scroll.last, last == layOut(), let by = window.spaceDue(last, resting: false, more: more) {
-                let before = places
-                origin = .top(last.start + by)
-                offset += by
-                scroll.spaced(by: by)
-                for (id, y) in places { XCTAssertEqual(y, before[id] ?? .infinity, accuracy: 0.01, "\(id) moved with the space", file: file, line: line) }
-            }
         }
         moving = false
         settle(file: file, line: line)

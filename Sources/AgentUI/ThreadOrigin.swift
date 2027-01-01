@@ -11,14 +11,6 @@ enum ThreadOrigin: Equatable, Sendable {
     /// into the space, as far as there is any.
     case row(String, at: CGFloat)
 
-    /// So much further down.
-    func lower(by: CGFloat) -> ThreadOrigin {
-        switch self {
-        case .top(let space): .top(space + by)
-        case .row(let id, let at): .row(id, at: at + by)
-        }
-    }
-
     /// How far down the first row begins, with rows of these heights.
     func start(_ rows: [(id: String?, height: CGFloat)]) -> CGFloat {
         switch self {

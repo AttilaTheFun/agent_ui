@@ -94,7 +94,7 @@ struct ThreadScroll: Sendable {
     private func keeps(from last: ThreadLayout, to layout: ThreadLayout) -> Bool {
         guard !layout.rows.isEmpty else { return true }
         guard last.pane == layout.pane else { return false }
-        guard case .row(let id, _) = hold else { return last.end == layout.end || layout.below <= ThreadLayout.slack }
+        guard case .row(let id, _) = hold else { return abs(last.end - layout.end) <= ThreadLayout.slack || layout.below <= ThreadLayout.slack }
         guard let now = layout.rows.first(where: { $0.id == id }) else { return false }
         // Not there before: the reader has just come to it (`readsOn`).
         return last.rows.first { $0.id == id }.map { abs($0.top - now.top) <= ThreadLayout.slack } ?? true
@@ -124,18 +124,6 @@ struct ThreadScroll: Sendable {
 
     /// The reader went past every row that was laid out: this one is read now.
     mutating func readsOn(at row: String, y: CGFloat) { hold = .row(row, y: y) }
-
-    /// There is `by` more empty space above the thread, and the scroll view
-    /// has gone with it: nothing of it was moved.
-    mutating func spaced(by: CGFloat) {
-        guard var layout = last else { return }
-        layout.start += by
-        layout.offset += by
-        layout.content += by
-        for index in layout.rows.indices { layout.rows[index].top += by }
-        last = layout
-        sent = nil
-    }
 
     private mutating func send(_ layout: inout ThreadLayout, to offset: CGFloat) {
         sent = (sent?.from ?? layout.offset, offset)

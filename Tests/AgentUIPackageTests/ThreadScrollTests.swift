@@ -236,6 +236,23 @@ final class ThreadScrollTests: XCTestCase {
         }
     }
 
+    /// From short rows into ones many times as tall: as many go in at once as
+    /// there is space for, and nothing that is read moves for the rest.
+    func testFlickingIntoRowsFarTallerThanMost() {
+        var waited = 0
+        for height in [700, 2000, 9000] as [CGFloat] {
+            for speed in [60, 130, 200] as [CGFloat] {
+                var thread = SimulatedThread(1000, held: 700..<1000) { $0 < 880 ? height + CGFloat($0 % 50) : 72 }
+                XCTAssertEqual(thread.flick(10, speed: -speed), 0, "rows of \(height), \(speed) points a frame")
+                let before = thread.places
+                thread.settle()
+                assertSame(thread.places, before, "at rest, rows of \(height)")
+                waited += thread.wait
+            }
+        }
+        XCTAssertGreaterThan(waited, 0, "every row had its space: nothing was tried")
+    }
+
     /// The pill as the thread coasts: a scroll view that coasts on all the
     /// same is sent to the end again, until it rests there.
     func testGoingToTheEndOfAThreadThatCoastsOn() {

@@ -78,10 +78,6 @@ final class ThreadStage {
     /// rest of the thread hears of it. Nothing once the
     /// reader takes hold, or the thread goes elsewhere.
     @ObservationIgnored private var owed: (offset: CGFloat, by: CGFloat)?
-    /// More empty space above the rows (less: negative), once the scroll view
-    /// has gone as far: it goes there as it coasts on, a frame after it is
-    /// asked to.
-    @ObservationIgnored private var spacing: CGFloat?
     /// What comes at the end eases in: not history caught up on, nor the
     /// rows a thread opens with.
     @ObservationIgnored private var easing = false
@@ -236,16 +232,6 @@ final class ThreadStage {
             owed = nil
             raise(now.by, in: Self.keyboardSpring)
         }
-        if let by = spacing, abs(room.offset - self.room.offset - by) < abs(by) / 2 {
-            // The rows go with it in this same frame.
-            spacing = nil
-            self.room = room
-            scroll.spaced(by: by)
-            layout = nil
-            origin = origin.lower(by: by)
-            drawing += 1
-            return
-        }
         if room.offset != self.room.offset { stepped = false }
         let grown = room.content > self.room.content
         self.room = room
@@ -315,15 +301,16 @@ final class ThreadStage {
         tellViewport()
     }
 
-    /// A row above the one being read grew on the way (a picture came in): it
-    /// grows into the space over it, in this same frame, for the thread can't
-    /// be sent after what is read.
+    /// The rows above the one being read are taller than they were on the way
+    /// (a picture came in), or those that just went in are taller than the
+    /// space over it. In this same frame, for the thread can't be sent after
+    /// what is read, they grow into the space, and those that have none there
+    /// wait.
     private func pinned(_ now: ThreadLayout, _ before: [String: CGFloat]) -> Bool {
-        guard ThreadHost.isExact, let row = scroll.last?.visible.first(where: { heights[$0.id] != nil && tops[$0.id] != nil }),
-              let was = before[row.id], let top = tops[row.id], abs(top - was) > ThreadLayout.slack, top - was < now.start else { return false }
+        guard ThreadHost.isExact, let row = scroll.last?.visible.first(where: { tops[$0.id] != nil && before[$0.id] != nil }),
+              let was = before[row.id], let top = tops[row.id], abs(top - was) > ThreadLayout.slack, window.keeps(row.id, at: was, in: now) else { return false }
         tops = before
-        origin = .row(row.id, at: was)
-        drawing += 1
+        draw(at: .row(row.id, at: was))
         return true
     }
 
@@ -355,7 +342,7 @@ final class ThreadStage {
         let resting = !moving
         guard let last = scroll.last else { return }
         var next = window
-        let (changed, urgent) = next.fit(last, resting: resting)
+        let (changed, urgent) = next.fit(last, heights: heights, resting: resting)
         if urgent, resting || !stepped {
             stepped = true
             window = next
@@ -365,21 +352,11 @@ final class ThreadStage {
             fits = Task { @MainActor in
                 try? await Task.sleep(for: Self.breath)
                 fits = nil
-                guard let last = scroll.last, window.fit(last, resting: !moving).changed else { return }
+                guard let last = scroll.last, window.fit(last, heights: heights, resting: !moving).changed else { return }
                 draw()
             }
-        } else if resting, window.hasLeft(spaceBelow) {
+        } else if resting, ThreadHost.isExact, !drawn.isEmpty, window.hasLeft(spaceBelow) || window.isSpaceDue(last, more: loadEarlier != nil) {
             draw()
-        } else if ThreadHost.isExact, !drawn.isEmpty, spacing == nil, let by = window.spaceDue(last, resting: resting, more: loadEarlier != nil) {
-            if resting {
-                draw()
-            } else if moving, !touched, !scroll.insists {
-                // No further than the content goes, as it is till then.
-                let far = min(by, last.end + spaceBelow - last.offset)
-                guard by < 0 || far > ThreadWindow.low / 2 else { return }
-                spacing = far
-                go?(last.offset + far, false, true)
-            }
         }
     }
 
@@ -393,7 +370,6 @@ final class ThreadStage {
         // A keyboard takes its room at once and comes up over a while: the
         // rows go up with it. As it goes down, the system moves the scroll
         // view with it, and a second motion would be on top of that.
-        spacing = nil
         let roomChanged = abs(taken) > ThreadLayout.slack, before = owed
         if taken < 0 || abs((before?.offset ?? offset) - offset) >= 1 { owed = nil }
         let eases = roomChanged ? taken > 0 && !ThreadHost.roomChangesAtOnce && !touched : easing
@@ -432,7 +408,6 @@ final class ThreadStage {
     /// To the thread's end, by the reader's word: a message sent, the pill.
     /// A thread that coasts stops there.
     func goToEnd() {
-        spacing = nil
         hidePill()
         if endsShort { goToNewest?.run() }
         easing = true
@@ -464,7 +439,6 @@ final class ThreadStage {
         keepToEnd()
         if rested {
             scroll.rests()
-            spacing = nil
             fit()
         }
         takeWhenQuiet()

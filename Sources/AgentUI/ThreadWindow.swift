@@ -32,9 +32,10 @@ struct ThreadWindow: Equatable, Sendable {
     static let step = 12
     /// The empty space above the rows stands for those before them, by the
     /// height they have as a rule, and this much more, in points: they may be
-    /// taller. With less than `low` it is put right.
-    static let spare: CGFloat = 10_000
-    static let low: CGFloat = 6_000
+    /// taller, and the space is put right only as the thread rests, with less
+    /// than `low`. Ten hard flicks on end go about 30,000.
+    static let spare: CGFloat = 40_000
+    static let low: CGFloat = 20_000
     /// How near its first row, in panes, the thread ends there, with no
     /// space above: further than one finger takes it.
     static let near: CGFloat = 2
@@ -86,8 +87,9 @@ struct ThreadWindow: Equatable, Sendable {
     /// A step towards the window there should be around the pane in `layout`,
     /// a layout of the rows in it now. `resting`: the thread is still, and can
     /// be put right if there is no space above for the rows to go into.
-    /// `urgent`: the reader may come to the window's edge before the next.
-    mutating func fit(_ layout: ThreadLayout, resting: Bool) -> (changed: Bool, urgent: Bool) {
+    /// `heights`: those of the rows that were laid out before. `urgent`: the
+    /// reader may come to the window's edge before the next.
+    mutating func fit(_ layout: ThreadLayout, heights: [String: CGFloat] = [:], resting: Bool) -> (changed: Bool, urgent: Bool) {
         let rows = layout.rows
         guard !isWhole, layout.pane > 0, self.rows(in: layout), let first = rows.first, let last = rows.last else { return (false, false) }
         tallest = max(tallest, layout.pane)
@@ -96,9 +98,16 @@ struct ThreadWindow: Equatable, Sendable {
         let keep = tallest * (Self.enough + Self.most) / 2
         var lower = range.lowerBound, upper = range.upperBound
         if above < tallest * Self.enough {
-            // No more than there is space for, were they all three times as
-            // tall as most.
-            lower = max(0, lower - (resting ? Self.step : min(Self.step, Int(layout.start / (typical * 3)))))
+            // No more than there is space for: those not seen yet may be three
+            // times as tall as most. Taller still, they go again (`keeps`),
+            // so one of them is always tried.
+            var left = resting ? .infinity : layout.start
+            for index in (max(0, lower - Self.step)..<lower).reversed() {
+                let height = heights[ids[index]]
+                left -= height ?? typical * 3
+                guard left >= 0 || height == nil && lower == range.lowerBound else { break }
+                lower = index
+            }
         } else if above > tallest * Self.most {
             lower += rows.prefix { layout.offset - $0.bottom > keep }.count
         }
@@ -111,6 +120,21 @@ struct ThreadWindow: Equatable, Sendable {
         let urgent = (above < tallest * Self.least && lower < range.lowerBound) || (below < tallest * Self.least && upper > range.upperBound)
         range = lower..<upper
         return (true, urgent)
+    }
+
+    /// `row` is to stay at `top` in the content, where it isn't in `layout`:
+    /// the first rows go again, as many as there is no space for above it.
+    /// False where there is none even for the one before it.
+    mutating func keeps(_ row: String, at top: CGFloat, in layout: ThreadLayout) -> Bool {
+        guard !isWhole, rows(in: layout), let index = layout.rows.firstIndex(where: { $0.id == row }) else { return false }
+        var over = layout.rows[index].top - layout.start - top, gone = 0
+        while over > 0, gone < index {
+            over -= layout.rows[gone].height
+            gone += 1
+        }
+        guard over <= 0 else { return false }
+        range = (range.lowerBound + gone)..<range.upperBound
+        return true
     }
 
     /// The space there should be above the thread, which is in `layout` now:
@@ -137,13 +161,11 @@ struct ThreadWindow: Equatable, Sendable {
     /// Whether there is more than stands for rows, and can go.
     func hasLeft(_ below: CGFloat) -> Bool { below > (endsAtLast ? 0 : spaceAfter + Self.spare) }
 
-    /// How much more space there should be above (less: negative); nil with
-    /// enough there, or, for a thread that rests, about as much as there are
-    /// rows.
-    func spaceDue(_ layout: ThreadLayout, resting: Bool, more: Bool) -> CGFloat? {
-        let space = space(layout, more: more), due = space - layout.start
-        let isFar = space == 0 ? due < 0 : layout.start < Self.low || resting && abs(due) > max(Self.spare, space / 4)
-        return isFar ? due : nil
+    /// Whether the space above a thread that rests should be made anew: too
+    /// little is left, or far from as much as there are rows.
+    func isSpaceDue(_ layout: ThreadLayout, more: Bool) -> Bool {
+        let space = space(layout, more: more)
+        return space == 0 ? layout.start > 0 : layout.start < Self.low || abs(space - layout.start) > max(Self.spare, space / 4)
     }
 
     /// Where the rows in the window go, after those in `layout`: what is read
@@ -152,7 +174,7 @@ struct ThreadWindow: Equatable, Sendable {
     func origin(after layout: ThreadLayout?, resting: Bool, more: Bool) -> ThreadOrigin {
         guard !isWhole else { return .top(0) }
         let now = Set(ids[range])
-        if let layout, !resting || spaceDue(layout, resting: true, more: more) == nil, let row = layout.visible.first(where: { now.contains($0.id) }) {
+        if let layout, !resting || !isSpaceDue(layout, more: more), let row = layout.visible.first(where: { now.contains($0.id) }) {
             return .row(row.id, at: row.top)
         }
         return .top(space(layout, more: more))

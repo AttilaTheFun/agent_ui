@@ -103,6 +103,50 @@ final class ThreadStageTests: XCTestCase {
         }
     }
 
+    /// Coasting up from short rows into ones many times as tall: those with
+    /// no space above wait, and nothing that is read moves.
+    func testRowsTooTallForTheSpaceWait() {
+        let views = Views(), stage = views.stage
+        for row in 0..<480 { views.grown["row \(row)"] = 9000 }
+        stage.open(rows(0..<500), endsShort: false)
+        views.goesUp()
+        stage.moves(touched: false, moving: true)
+        stage.go = { _, _, _ in XCTFail("sent somewhere as it moves") }
+        for frame in 0..<40 {
+            views.scrolls(to: views.offset - 300)
+            let read = views.read, before = views.place(of: read)
+            for _ in 0..<3 {
+                views.lay()
+                XCTAssertEqual(views.place(of: read), before, accuracy: 0.5, "frame \(frame), \(stage.drawn.count) rows")
+            }
+        }
+        XCTAssertLessThan(stage.drawn.first.flatMap { Int($0.id.dropFirst(4)) } ?? 500, 480, "no tall row came in")
+    }
+
+    /// A little space is left over the first row as the thread coasts: it is
+    /// seen to at rest, and the thread goes as far as the reader has it go.
+    func testALittleSpaceLeftIsNotTakenForTheReadersMove() async throws {
+        let views = Views(), stage = views.stage
+        stage.loadEarlier = ViewAction {}
+        stage.open(rows(0..<30), endsShort: false)
+        views.lay(at: 0)
+        for _ in 0..<4 { views.goes(to: 500) }
+        stage.moves(touched: true, moving: true)
+        views.grown["row 0"] = 100 + views.start - 200
+        for _ in 0..<3 { views.lay() }
+        XCTAssertEqual(views.start, 200, accuracy: 1)
+        views.lay(at: 360)
+        // The rows far below, now that one is that tall, are let go of first.
+        try await Task.sleep(for: ThreadStage.breath * 4)
+        views.lay()
+        stage.moves(touched: false, moving: true)
+        views.lay(at: 350)
+        let read = views.read, before = views.place(of: read)
+        views.scrolls(to: views.offset - 130)
+        for _ in 0..<3 { views.lay() }
+        XCTAssertEqual(views.place(of: read), before + 130, accuracy: 0.5)
+    }
+
     /// SwiftUI may still have the view of a row that went when the row is
     /// back, and such a view has nothing to tell: the height is still known,
     /// and the thread goes on.
@@ -129,8 +173,11 @@ private final class Views {
     /// The height of each row that isn't 100 points tall.
     var grown: [String: CGFloat] = [:]
     /// What the rows' views have told of their heights: once.
-    private var told: [String: CGFloat] = [:]
-    private var offset: CGFloat = 0
+    private var tall: [String: CGFloat] = [:]
+    private(set) var offset: CGFloat = 0
+    /// Where the scroll view last said it was.
+    private(set) var told: CGFloat = 0
+    private var content: CGFloat = 0
 
     private var heights: [(id: String?, height: CGFloat)] {
         [(nil, TranscriptMetrics.edgeRowHeight)] + stage.drawn.map { ($0.id, grown[$0.id] ?? 100) }
@@ -142,21 +189,37 @@ private final class Views {
         return stage.origin.start(rows) + rows.prefix { $0.id != id }.reduce(0) { $0 + $1.height }
     }
 
+    /// The empty space above the thread.
+    var start: CGFloat { stage.origin.start(heights) }
+    /// The first row on screen, and where a row is on it.
+    var read: String { stage.drawn.first { top(of: $0.id) + (grown[$0.id] ?? 100) > offset }?.id ?? "" }
+    func place(of id: String) -> CGFloat { top(of: id) - offset }
+
+    /// A frame in which the scroll view has gone somewhere, and no row.
+    func scrolls(to now: CGFloat) {
+        (offset, told) = (now, now)
+        var room = ThreadRoom()
+        (room.offset, room.pane, room.content) = (now, 200, content)
+        stage.scrolled(room)
+    }
+
     /// A pass: laid out as the thread's stack does, in a pane shorter than
     /// its rows, the pane `under` the first one's top, or where it was.
     func lay(at under: CGFloat? = nil) {
         if let under { offset = top(of: stage.drawn.first?.id) + under }
         let rows = heights, end = stage.origin.start(rows) + rows.reduce(0) { $0 + $1.height } + stage.spaceBelow
+        content = end
         var room = ThreadRoom()
         (room.offset, room.pane, room.content) = (offset, 200, end)
         let laid = ThreadStage.Laid(drawing: stage.drawing, height: end)
         stage.shown(200)
         stage.footer(isTall: 0)
-        for case (let id?, let height) in rows where told[id] != height {
-            told[id] = height
+        for case (let id?, let height) in rows where tall[id] != height {
+            tall[id] = height
             stage.row(id, isTall: height)
         }
         stage.laidOut(laid)
+        told = offset
         stage.scrolled(room)
     }
 
