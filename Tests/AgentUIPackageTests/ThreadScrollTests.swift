@@ -40,9 +40,10 @@ final class ThreadScrollTests: XCTestCase {
     /// Letting go of rows far above is nothing at all to the thread.
     func testLettingGoOfRowsFarAboveIsNotSeen() {
         var thread = SimulatedThread(3000, held: 1000..<3000)
-        let before = thread.layOut()
+        let before = thread.places, laid = thread.layOut().rows.map(\.id)
         thread.hold(2600..<3000)
-        XCTAssertEqual(thread.layOut(), before)
+        XCTAssertEqual(thread.layOut().rows.map(\.id), laid)
+        assertSame(thread.places, before, "rows far above let go of")
         XCTAssertEqual(thread.seen, [])
     }
 
@@ -142,9 +143,14 @@ final class ThreadScrollTests: XCTestCase {
                 let was = thread.held, before = thread.places, short = thread.below, following = thread.scroll.following, asked = thread.asked.count
                 let layout = thread.layOut()
                 var now = was, what = ""
-                switch Int.random(in: 0..<6, using: &random) {
+                switch Int.random(in: 0..<7, using: &random) {
                 case 0:
                     thread.drag(by: CGFloat.random(in: -6000...6000, using: &random), step: CGFloat.random(in: 1...400, using: &random))
+                    continue
+                case 6:
+                    let speed = CGFloat.random(in: -150...150, using: &random)
+                    let stood = thread.flick(Int.random(in: 1...6, using: &random), speed: speed, pages: Bool.random(using: &random))
+                    XCTAssertEqual(stood, 0, "seed \(seed), step \(step), flicked \(speed) a frame: an edge that isn't the thread's own")
                     continue
                 case 1:
                     now = max(0, was.lowerBound - Int.random(in: 1...200, using: &random))..<was.upperBound
@@ -194,5 +200,88 @@ final class ThreadScrollTests: XCTestCase {
             z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
             return z ^ (z >> 31)
         }
+    }
+
+    /// Ten fast flicks one after the other, up and then down: rows go in on
+    /// the way, nothing that is read moves for them, and the reader never
+    /// comes to where they end for now. So fast that they are overtaken, they
+    /// find the rows that are about there.
+    func testFlickAfterFlickNeverComesToAnEdge() {
+        for height in [44.0, 90, 400] as [CGFloat] {
+            for (speed, late) in [(60, 0), (130, 0), (200, 1), (900, 5)] as [(CGFloat, Int)] {
+                var thread = SimulatedThread(4000, held: 0..<4000) { height + CGFloat($0 % 7) }
+                let saying = "rows of \(height), \(speed) points a frame"
+                XCTAssertEqual(thread.flick(10, speed: -speed, late: late), 0, "up, \(saying)")
+                let before = thread.places
+                thread.settle()
+                assertSame(thread.places, before, "at rest, \(saying)")
+                XCTAssertEqual(thread.flick(10, speed: speed, late: late), 0, "down, \(saying)")
+                XCTAssertEqual(thread.overtaken > 0, late == 5 && height < 400, saying)
+                XCTAssertLessThan(thread.most, 500, saying)
+            }
+        }
+    }
+
+    /// The same with the app holding a page or two: pages come in on the way
+    /// too.
+    func testFlickingThroughPages() {
+        var thread = SimulatedThread(2000, held: 1900..<2000) { _ in 60 }
+        XCTAssertEqual(thread.flick(10, speed: -130, pages: true), 0)
+        XCTAssertLessThan(thread.held.lowerBound, 1700)
+    }
+
+    /// The thread's first row in reach, the scroll view ends there, however
+    /// wrong the rows' heights were guessed: no empty space is over it.
+    func testNoSpaceIsLeftOverTheFirstRow() {
+        for (first, rest) in [(24, 500), (500, 24)] as [(CGFloat, CGFloat)] {
+            for page in [false, true] {
+                var thread = SimulatedThread(700, held: (page ? 200 : 0)..<700) { $0 < 400 ? first : rest }
+                for _ in 0..<80 where thread.offset > 0 {
+                    _ = thread.flick(3, speed: -150)
+                    XCTAssertGreaterThanOrEqual(thread.offset, thread.layOut().start)
+                }
+                XCTAssertEqual(thread.layOut().start, 0)
+                XCTAssertEqual(thread.offset, 0)
+                XCTAssertEqual(thread.asked.isEmpty, !page)
+                guard page else { continue }
+                // At the spinner, its page late.
+                let before = thread.places
+                thread.hold(100..<700)
+                assertSame(thread.places, before, "the page that was late")
+            }
+        }
+    }
+
+    /// All rows other heights at once: the text's size, the window's width.
+    func testEveryRowMeasuredAnew() {
+        for times in [0.3, 0.6, 1.7, 4] as [CGFloat] {
+            var thread = SimulatedThread(1000, held: 0..<1000) { CGFloat(40 + $0 * 37 % 200) }
+            thread.strays = true
+            _ = thread.flick(6, speed: -130)
+            guard case .row(let read, let y) = thread.scroll.hold else { return XCTFail("nothing read") }
+            for index in thread.all.indices { thread.all[index].height *= times }
+            thread.settle()
+            let layout = thread.layOut()
+            XCTAssertEqual(layout.rows.first { $0.id == read }.map { $0.top - layout.offset } ?? .infinity, y, accuracy: 1)
+            XCTAssertEqual(thread.shortened, 0, "a scroll view goes to its own new end then")
+            XCTAssertEqual(thread.flick(6, speed: -130), 0)
+        }
+    }
+
+    /// What is over and under the rows stands for those that aren't laid
+    /// out: the scroll bar is where the reader is among all the app holds.
+    func testTheSpaceStandsForTheRowsNotLaidOut() {
+        var thread = SimulatedThread(3000, held: 0..<3000) { _ in 60 }
+        thread.goTo(row: 1500)
+        let layout = thread.layOut()
+        XCTAssertEqual(layout.offset / (layout.content + thread.spaceBelow), 0.5, accuracy: 0.05)
+    }
+
+    /// A thread shorter than the pane has none, and doesn't scroll.
+    func testAShortThreadHasNoSpace() {
+        let short = SimulatedThread(5, held: 0..<5) { _ in 60 }, layout = short.layOut()
+        XCTAssertEqual(layout.start, 0)
+        XCTAssertEqual(short.spaceBelow, 0)
+        XCTAssertLessThan(layout.content, layout.pane)
     }
 }

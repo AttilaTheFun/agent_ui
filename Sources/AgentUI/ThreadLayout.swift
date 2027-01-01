@@ -13,11 +13,15 @@ struct ThreadLayout: Equatable, Sendable {
     /// The rows, in the thread's order. None where the host lays them out
     /// and keeps what is read in place by itself (ThreadList).
     var rows: [Row]
+    /// How much empty space there is above the thread in the content
+    /// (ThreadOrigin).
+    var start: CGFloat = 0
     /// How far down the content the pane's top edge is, under the bars.
     var offset: CGFloat
     /// How tall the pane is between the bars and the composer.
     var pane: CGFloat
-    /// How tall the content is.
+    /// How tall the content is, as far as the thread goes: without the empty
+    /// space under it.
     var content: CGFloat
     /// The pane and the content as the scroll view had them when it told of
     /// the offset. It may be ahead of the rows, or behind them.
@@ -30,7 +34,8 @@ struct ThreadLayout: Equatable, Sendable {
 
     /// The offset at the end.
     var end: CGFloat { max(0, content - pane) }
-    /// How much of the thread is under the pane.
+    /// How much of the thread is above the pane, and how much under it.
+    var above: CGFloat { offset - start }
     var below: CGFloat { end - offset }
 
     /// The rows on screen.

@@ -4,7 +4,7 @@ import SwiftUI
 /// The scroll view the thread's rows are laid out in, telling the stage where
 /// everything is and putting the thread where the stage says.
 ///
-/// On Apple's platforms it is a plain stack, every row of it laid out at its
+/// On Apple's platforms it is a plain stack (ThreadStack), every row of it laid out at its
 /// real height, so any place in it can be worked out to the point and gone to
 /// in the frame that changes it; its end it keeps to by itself. A `List` guesses at the rows it hasn't laid
 /// out, and a `LazyVStack` does too: a scroll to a row lands where the guess
@@ -18,21 +18,22 @@ struct ThreadList<Rows: View>: View {
     let stage: ThreadStage
     let centring: PaneCentring
     @ViewBuilder let rows: Rows
+    @Environment(\.displayScale) private var scale
     @State private var position = ScrollPosition(edge: .bottom)
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 0) { rows }
+            ThreadStack(origin: stage.origin, below: stage.spaceBelow, scale: scale) { rows }
                 .coordinateSpace(.named(Self.space))
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { stage.measured($0) }
-                .onGeometryChange(for: CGRect.self) { Self.across($0) } action: { centring.row = $0 }
+                .onGeometryChange(for: CGRect.self) { $0.across } action: { centring.row = $0 }
                 .offset(y: stage.raised)
                 .offset(y: -stage.settled)
         }
         .scrollPosition($position)
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .defaultScrollAnchor(.top, for: .sizeChanges)
-        .onGeometryChange(for: CGRect.self) { Self.across($0) } action: { centring.pane = $0 }
+        .onGeometryChange(for: CGRect.self) { $0.across } action: { centring.pane = $0 }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { stage.shown($0) }
         .onScrollGeometryChange(for: ThreadRoom.self) { ThreadRoom($0) } action: { _, now in stage.scrolled(now) }
         .onAppear {
@@ -49,10 +50,12 @@ struct ThreadList<Rows: View>: View {
             }
         }
     }
+}
 
+extension GeometryProxy {
     /// Where a view is from side to side, whatever it is scrolled to.
-    private nonisolated static func across(_ geometry: GeometryProxy) -> CGRect {
-        let frame = geometry.frame(in: .global)
+    fileprivate var across: CGRect {
+        let frame = frame(in: .global)
         return CGRect(x: frame.minX, y: 0, width: frame.width, height: 0)
     }
 }
@@ -61,6 +64,7 @@ extension View {
     /// A row of the thread's: its place told to the stage.
     func threadRow(_ id: String, _ stage: ThreadStage, _ centring: PaneCentring) -> some View {
         onGeometryChange(for: CGRect.self) { $0.frame(in: .named("thread")) } action: { stage.placed(id, $0) }
+            .layoutValue(key: ThreadStack.RowID.self, value: id)
     }
 
     /// The row under them.

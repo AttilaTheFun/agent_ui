@@ -31,10 +31,10 @@ struct ThreadScroll: Sendable {
 
     var following: Bool { hold == .end }
 
-    /// The thread has been laid out: the one step that is due. `dragged`:
-    /// only for a host that guesses at heights, and so lays the thread out
-    /// anew as the reader drags it.
-    mutating func laidOut(_ layout: ThreadLayout, edges: ThreadEdges, dragged: Bool = false) -> ThreadStep {
+    /// The thread has been laid out: the one step that is due. `moving`: the
+    /// reader has it on its way, so it may be somewhere else and have other
+    /// rows at once.
+    mutating func laidOut(_ layout: ThreadLayout, edges: ThreadEdges, moving: Bool = false) -> ThreadStep {
         var layout = layout
         var strays = false
         if let sent {
@@ -54,7 +54,7 @@ struct ThreadScroll: Sendable {
         }
         defer { last = layout }
         var moved = false
-        if let last, !strays, dragged || last.sameRoom(as: layout) {
+        if let last, !strays, last.sameRoom(as: layout) || moving && keeps(from: last, to: layout) {
             if let held = offset(in: layout), abs(held - layout.offset) <= ThreadLayout.slack {
                 // Where it was sent, or where it was.
             } else {
@@ -64,6 +64,9 @@ struct ThreadScroll: Sendable {
         } else {
             handOver(to: layout)
             if let offset = offset(in: layout) {
+                // The rows end before the row is where it was held: it is
+                // held where it is shown, and stays there as others come.
+                if case .row(let id, _) = hold, let row = layout.rows.first(where: { $0.id == id }) { hold = .row(id, y: row.top - offset) }
                 let seen = seen(at: offset, in: layout)
                 if abs(offset - layout.offset) > ThreadLayout.slack {
                     send(&layout, to: offset)
@@ -76,9 +79,21 @@ struct ThreadScroll: Sendable {
         }
         // On the end, however it came there.
         if edges.atEnd, layout.below <= ThreadLayout.slack { hold = .end }
-        if let past = edges.earlier, earlier.asks(past: past, distance: layout.offset, pane: layout.pane, moved: moved) { return .askEarlier }
+        if let past = edges.earlier, earlier.asks(past: past, distance: layout.above, pane: layout.pane, moved: moved) { return .askEarlier }
         if let past = edges.later, later.asks(past: past, distance: layout.below, pane: layout.pane, moved: moved) { return .askLater }
         return .rest
+    }
+
+    /// What is held is where it was in the content: the thread is elsewhere by
+    /// the reader's doing, whatever else has changed. A host that guesses at
+    /// heights says nothing of its rows, and lays them out anew as it goes.
+    private func keeps(from last: ThreadLayout, to layout: ThreadLayout) -> Bool {
+        guard !layout.rows.isEmpty else { return true }
+        guard last.pane == layout.pane else { return false }
+        guard case .row(let id, _) = hold else { return last.end == layout.end || layout.below <= ThreadLayout.slack }
+        guard let now = layout.rows.first(where: { $0.id == id }) else { return false }
+        // Not there before: the reader has just come to it (`readsOn`).
+        return last.rows.first { $0.id == id }.map { abs($0.top - now.top) <= ThreadLayout.slack } ?? true
     }
 
     /// The reader takes hold of the thread.
@@ -96,6 +111,21 @@ struct ThreadScroll: Sendable {
         send(&layout, to: layout.end)
         last = layout
         return .move(to: layout.offset, seen: seen)
+    }
+
+    /// The reader went past every row that was laid out: this one is read now.
+    mutating func readsOn(at row: String, y: CGFloat) { hold = .row(row, y: y) }
+
+    /// There is `by` more empty space above the thread, and the scroll view
+    /// has gone with it: nothing of it was moved.
+    mutating func spaced(by: CGFloat) {
+        guard var layout = last else { return }
+        layout.start += by
+        layout.offset += by
+        layout.content += by
+        for index in layout.rows.indices { layout.rows[index].top += by }
+        last = layout
+        sent = nil
     }
 
     private mutating func send(_ layout: inout ThreadLayout, to offset: CGFloat) {
@@ -132,7 +162,7 @@ struct ThreadScroll: Sendable {
     private func offset(in layout: ThreadLayout) -> CGFloat? {
         switch hold {
         case .end: layout.end
-        case .row(let id, let y): layout.rows.first { $0.id == id }.map { min(max(0, $0.top - y), layout.end) }
+        case .row(let id, let y): layout.rows.first { $0.id == id }.map { min(max(layout.start, $0.top - y), layout.end) }
         case .host: nil
         }
     }

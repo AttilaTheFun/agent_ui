@@ -91,8 +91,10 @@ checked goes there too.
   is answered by going back to what is held, in one step. Don't scroll it
   from anywhere else, wait for it to settle, or ease its offset: what moves
   on screen is drawn (`ThreadStage.raised`) over a thread already in place.
-  Nothing is laid out anew while a finger moves it or it coasts: a scroll
-  view loses what it is told then, or takes it a frame late.
+  While a finger moves it or it coasts it can't be sent anywhere: a scroll
+  view loses what it is told then, or takes it a frame late. So the row
+  being read keeps its place in the content (`ThreadOrigin`), and rows that
+  go in above take empty space there.
   `ThreadPages` says when a page is asked for, `ThreadWindow` which rows are
   laid out. All of it is plain values: a fault in scrolling or paging gets a
   case in `ThreadScrollTests` (or its random runs) first. `ThreadPagesTests`
