@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The agent's chat page: the transcript over the composer, the shape the
-/// Playground developed and Visor reuses for a remote agent. The messages,
+/// Shaker app developed and Visor reuses for a remote agent. The messages,
 /// the streaming reply and the activity line are the app's values, kept
 /// current from whatever drives the agent (an in-process tool loop, a
 /// Claude Code or Codex process on another machine); the composer's
@@ -122,10 +122,8 @@ public struct AgentView<Controls: View, Attachments: View>: View {
     @State private var viewportReport = ViewportReport()
 
     /// Set as a message is sent, for the moment the composer and the
-    /// thread both change: the thread holds still through it.
+    /// thread both change: the thread goes to its end with it.
     @State private var sendingNow = false
-    /// The composer's height, for the thread to keep its bottom above it.
-    @State private var composerHeight: CGFloat = 0
     @State private var sendingEnds: Task<Void, Never>?
     /// The user typing: set by each change to the draft and let go a moment
     /// after the last, or at once when the draft empties (sent). The
@@ -166,8 +164,7 @@ public struct AgentView<Controls: View, Attachments: View>: View {
         return TranscriptView(messages: messages, busy: busy, status: status, activity: activity, error: error,
                               emptyTitle: emptyTitle, emptyBody: emptyBody, emptyFootnote: emptyFootnote,
                               earlier: loadEarlier == nil ? nil : earlier, later: loadLater == nil ? nil : later,
-                              goToEnd: goToEnd == nil ? nil : newest, newBelow: newBelow, sending: sendingNow, composerHeight: composerHeight,
-                              typing: typing,
+                              goToEnd: goToEnd == nil ? nil : newest, newBelow: newBelow, sending: sendingNow, typing: typing,
                               viewport: viewportChanged == nil ? nil : viewportReport, catchUp: catchUp)
             .environment(\.branchFromMessage, branchFromHere == nil ? nil : branch)
             .agentComposerBar {
@@ -176,18 +173,6 @@ public struct AgentView<Controls: View, Attachments: View>: View {
                               sending: sending, suggestions: suggestions, pick: pick, dictation: dictation,
                               subSessions: subSessions, openSubSession: openSubSession, endSubSession: endSubSession,
                               focus: focus, controls: controls, attachments: attachments)
-                    // Centred in the pane, not under the rows: a Mac's
-                    // list keeps its scroller's room beside its rows, but
-                    // the scroller never reaches down past the thread to
-                    // the composer.
-                    .background(GeometryReader { proxy in
-                        // Whole points, and only a real change: a measure
-                        // that differs by a fraction would write again and
-                        // lay the screen out once more for nothing.
-                        Color.clear.onChange(of: proxy.size.height.rounded(), initial: true) { _, height in
-                            if abs(height - composerHeight) >= 1 { composerHeight = height }
-                        }
-                    })
             }
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: draft) { _, now in

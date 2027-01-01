@@ -5,7 +5,7 @@ import Foundation
 
 /// How the transcript shows an image URL. The default is `AsyncImage`
 /// (remote / blob URLs on the web); an app whose images are local files
-/// installs its own loader (the iOS Playground decodes them from disk —
+/// installs its own loader (the iOS Shaker app decodes them from disk —
 /// `AsyncImage` over `file://` URLs is unreliable there).
 ///
 /// Main-actor state, like `TranscriptActions`.
