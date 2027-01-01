@@ -1,16 +1,9 @@
 import SwiftUI
 
 extension View {
-    /// A list whose rows are exactly as tall as what is in them. A List
-    /// gives every row a minimum height (44pt on a phone), which turned an
-    /// empty scroll-target row into a blank band under the transcript.
-    func noMinimumRowHeight() -> some View {
-        environment(\.defaultMinListRowHeight, 0)
-    }
-
     /// One transcript row: the stack's 12pt spacing as 6pt above and
     /// below, and the reading width kept on a wide display. `leading`: the
-    /// room the list keeps on the rows' trailing side (a Mac's scroller),
+    /// room the thread keeps on the rows' trailing side (a Mac's scroller),
     /// kept on their leading side too, so the column is centred in the pane
     /// as the composer is (PaneCentring).
     func transcriptCell(leading: CGFloat = 0) -> some View {
@@ -26,11 +19,5 @@ extension View {
             .frame(maxWidth: TranscriptMetrics.maxTranscriptWidth, alignment: .leading)
             .padding(.leading, leading)
             .frame(maxWidth: .infinity)
-    }
-
-    /// A row with nothing of the list's own around it: no insets, no
-    /// background.
-    func plainListRow() -> some View {
-        listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
     }
 }

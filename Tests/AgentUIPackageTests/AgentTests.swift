@@ -42,13 +42,20 @@ final class NewRowsTests: XCTestCase {
         TranscriptMessage(id: id, role: role, text: calls.isEmpty ? id : "", activities: calls)
     }
 
+    private func new(in messages: [TranscriptMessage], after old: [TranscriptMessage]) -> Int {
+        var rows = TranscriptRows(old)
+        let had = Set(rows.blocks.map(\.id))
+        rows.take(messages)
+        return rows.new(since: had)
+    }
+
     /// The pill counts rows after the last there was, as drawn: a run of
     /// tool calls is one row, and a call joining the run is none.
     func testRowsAfterTheLastAreCounted() {
         let old = [row("a", .user), row("b")]
-        XCTAssertEqual(TranscriptView.newRows(in: old + [row("c", calls: ["Bash: ls"]), row("d", calls: ["Bash: pwd"]), row("e")], after: old), 2)
+        XCTAssertEqual(new(in: old + [row("c", calls: ["Bash: ls"]), row("d", calls: ["Bash: pwd"]), row("e")], after: old), 2)
         let withRun = old + [row("c", calls: ["Bash: ls"])]
-        XCTAssertEqual(TranscriptView.newRows(in: withRun + [row("d", calls: ["Bash: pwd"])], after: withRun), 0)
+        XCTAssertEqual(new(in: withRun + [row("d", calls: ["Bash: pwd"])], after: withRun), 0)
     }
 
     /// Rows that only change in place are not new: a last message that
@@ -58,27 +65,27 @@ final class NewRowsTests: XCTestCase {
         let old = [row("a", .user), row("b", calls: ["Bash: ls"]), row("c")]
         var longer = old
         longer[2].text += ", and more"
-        XCTAssertEqual(TranscriptView.newRows(in: longer, after: old), 0)
+        XCTAssertEqual(new(in: longer, after: old), 0)
         var further = old
         further[1].activities = ["Bash: ls, done"]
-        XCTAssertEqual(TranscriptView.newRows(in: further, after: old), 0)
+        XCTAssertEqual(new(in: further, after: old), 0)
         further[0].text += ", edited"
-        XCTAssertEqual(TranscriptView.newRows(in: further, after: old), 0)
+        XCTAssertEqual(new(in: further, after: old), 0)
         let run = old + [row("d", calls: ["Bash: ls"])]
         var counted = run
         counted[3].activities.append("Bash: pwd")
-        XCTAssertEqual(TranscriptView.newRows(in: counted, after: run), 0)
+        XCTAssertEqual(new(in: counted, after: run), 0)
         var calling = old
         calling[2].activities = ["Bash: ls"]
-        XCTAssertEqual(TranscriptView.newRows(in: calling, after: old), 1)
+        XCTAssertEqual(new(in: calling, after: old), 1)
     }
 
     /// Earlier rows put in above are not new; rows that replace all the
     /// old are not counted.
     func testEarlierOrReplacedRowsAreNotCounted() {
         let old = [row("c"), row("d")]
-        XCTAssertEqual(TranscriptView.newRows(in: [row("a"), row("b")] + old, after: old), 0)
-        XCTAssertEqual(TranscriptView.newRows(in: [row("x"), row("y")], after: old), 0)
+        XCTAssertEqual(new(in: [row("a"), row("b")] + old, after: old), 0)
+        XCTAssertEqual(new(in: [row("x"), row("y")], after: old), 0)
     }
 }
 

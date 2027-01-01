@@ -22,8 +22,8 @@ reimplementation of the same API, so one source builds everywhere.
   (user and assistant bubbles, tool-call rows, an empty state, and one
   status row at the bottom that is always there) over the `AgentComposer`
   (attachments, a growing field, the app's pills and buttons, send or stop,
-  and a spinner while a message is sending). Ported from the Isomer
-  Playground; Visor drives it from a remote Claude Code or Codex session.
+  and a spinner while a message is sending). Ported from Shaker,
+  Isomer's example app; Visor drives it from a remote Claude Code or Codex session.
 - **MarkdownViews** — `MarkdownText`, Markdown as SwiftUI text:
   paragraphs with inline styles, headings, bulleted and numbered lists,
   quotes, fenced code that wraps, and tables. AgentUI's messages use it,
@@ -61,11 +61,13 @@ InboxUI and MessagesUI re-export **MessagesCore**: the model values
 
 ## Examples
 
-`Examples/AgentUIExamples.xcodeproj` has four app targets for iOS and macOS:
+`Examples/AgentUIExamples.xcodeproj` has four examples, each for iOS and macOS:
 StackExample (a NavigationStack: inbox pushes thread), SplitExample
 (Messages' split view with the inspector and the Mac's titlebar title),
 TabbedExample (messages as one tab, a stack on a phone and a split view
-wider), and AgentExample (`AgentView` on a fake agent). See Examples/README.md.
+wider), and AgentExample (`AgentView` on a fake agent). ThreadCheck, on iOS
+alone, checks that AgentUI's thread stays where it is being read. See
+Examples/README.md.
 
 ## Platforms
 

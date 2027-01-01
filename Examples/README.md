@@ -16,6 +16,12 @@ And one for AgentUI:
 - **AgentExample**: `AgentView` alone, on a fake agent that streams an echo
   back after an activity line and a tool row.
 
+And one that checks itself, on the iPhone:
+
+- **ThreadCheck**: whether AgentUI's thread stays where it is being read, in
+  every frame, as pages come in and rows are let go of. `Tools/thread_check.sh`
+  runs it and fails with what moved.
+
 Open `AgentUIExamples.xcodeproj` and run a scheme: each example has an
 `_iOS` and an `_macOS` target (StackExample_iOS, SplitExample_macOS, …)
 sharing one set of sources. They are app targets on purpose: a bare `swift run`

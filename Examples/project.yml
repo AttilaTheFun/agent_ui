@@ -66,3 +66,18 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.agent-ui.AgentExample
         INFOPLIST_KEY_CFBundleDisplayName: AgentExample
+  # Whether the thread stays where it is read (Tools/thread_check.sh): the
+  # iPhone's alone.
+  ThreadCheck:
+    type: application
+    platform: iOS
+    sources:
+      - path: ThreadCheck
+    dependencies:
+      - package: AgentUI
+        product: AgentUI
+    settings:
+      base:
+        SWIFT_VERSION: "6.0"
+        PRODUCT_BUNDLE_IDENTIFIER: dev.agent-ui.ThreadCheck
+        INFOPLIST_KEY_CFBundleDisplayName: ThreadCheck

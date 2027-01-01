@@ -3,7 +3,7 @@ import SwiftUI
 
 // AgentView on a fake agent: a reply streams in word by word after an
 // activity line, with a tool row between. The shape Visor gives a remote
-// Claude Code or Codex session, and the Playground its on-device agent.
+// Claude Code or Codex session, and the Shaker app its on-device agent.
 @main
 struct AgentExampleApp: App {
     var body: some Scene {

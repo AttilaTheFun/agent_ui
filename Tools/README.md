@@ -9,3 +9,7 @@ first when it proposes a release.
 
 `Tools/check_rules.py` checks the rules of AGENTS.md that must hold (every
 CI job runs it before the tests): run it before pushing.
+
+`Tools/thread_check.sh` builds Examples/ThreadCheck and runs it on an iPhone
+simulator: whether the thread stays where it is being read, in every frame.
+Run it before pushing a change to what moves the thread.
